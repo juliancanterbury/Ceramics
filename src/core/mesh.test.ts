@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyse, guessUpright, isRotation, meshFromTriangles, packMesh, parseStl, tip, turn, unpackMesh, UPRIGHT } from './mesh.ts';
+import { analyse, guessUpright, isRotation, meshFromTriangles, packMesh, parseStl, place, plasterSurface, tip, turn, unpackMesh, UPRIGHT } from './mesh.ts';
 import { boxTriangles, CUP, spunTriangles, stlBytes } from './testShapes.ts';
 
 const facets = (96 / 2) * Math.sin((2 * Math.PI) / 96); // area of the 96-sided "circle" of radius 1
@@ -54,6 +54,33 @@ describe('measuring a piece', () => {
   it('notices a missing side', () => {
     const open = boxTriangles([0, 0, 0], [20, 20, 20]).slice(18 * 2);
     expect(analyse(meshFromTriangles(open), UPRIGHT).hasGaps).toBe(true);
+  });
+});
+
+describe('the surface plaster touches', () => {
+  const area = (points: Float32Array, triangles: Uint32Array) => {
+    let sum = 0;
+    for (let t = 0; t < triangles.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => [0, 1, 2].map(n => points[triangles[t + k] * 3 + n]));
+      const u = b.map((v, n) => v - a[n]);
+      const v = c.map((w, n) => w - a[n]);
+      sum += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+    }
+    return sum;
+  };
+
+  it('is the outside and foot of a cup, without its inside or rim', () => {
+    const { points } = place(cup, UPRIGHT);
+    const round = (r: number) => 2 * Math.PI * r;
+    const wanted = round(40) * 90 + Math.PI * 40 ** 2 + round(25) * 3;
+    within(area(points, plasterSurface(cup, points, analyse(cup, UPRIGHT))), wanted, 1);
+  });
+
+  it('does not depend on which way round the triangles are listed', () => {
+    const flipped = { ...cup, triangles: cup.triangles.slice().reverse() };
+    const { points } = place(cup, UPRIGHT);
+    expect(plasterSurface(flipped, points, analyse(flipped, UPRIGHT)).length)
+      .toBe(plasterSurface(cup, points, analyse(cup, UPRIGHT)).length);
   });
 });
 

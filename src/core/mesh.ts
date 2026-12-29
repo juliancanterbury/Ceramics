@@ -130,9 +130,14 @@ export interface MeshAnalysis {
   inside: number;
   /** The surface has gaps, so the volume can't be trusted. */
   hasGaps: boolean;
-  /** Which small cells of the piece's bounding box are inside it, for drawing. Ordered x, then y, then z. */
+  /** What each small cell of the piece's bounding box holds, for drawing: OUTSIDE, HOLLOW or SOLID. Ordered x, then y, then z. */
   cells: { count: [number, number, number]; inside: Uint8Array };
 }
+
+export const OUTSIDE = 0;
+/** In the space the piece would hold if filled. */
+export const HOLLOW = 160;
+export const SOLID = 255;
 
 const BLOCKED = [1, 2, 4];
 const DRY = 8;
@@ -255,10 +260,47 @@ export function analyse(mesh: Mesh, rotation: Rotation, resolution = 160): MeshA
   let out = 0;
   for (let z = 1; z <= count[2]; z++) {
     for (let y = 1; y <= count[1]; y++) {
-      for (let x = 1; x <= count[0]; x++) inside[out++] = cells[x + y * stride[1] + z * layer] & DRY ? 0 : 255;
+      for (let x = 1; x <= count[0]; x++) {
+        const c = cells[x + y * stride[1] + z * layer];
+        inside[out++] = c & DRY ? OUTSIDE : c & WET ? HOLLOW : SOLID;
+      }
     }
   }
   return { size, radius, solid, inside: total - solid, hasGaps: counted < exact * 0.8, cells: { count, inside } };
+}
+
+/**
+ * The part of the surface that plaster touches, as corner numbers like `mesh.triangles`. It leaves out the inside of a hollow
+ * piece, and the rim, which is level with the top of the mould. `points` is the piece as placed for this analysis.
+ */
+export function plasterSurface(mesh: Mesh, points: Float32Array, analysis: MeshAnalysis): Uint32Array {
+  const { size, cells: { count, inside } } = analysis;
+  const cell = size.map((s, a) => s / count[a]);
+  /** Whether plaster fills the cell at a position, or undefined above the top. */
+  const isPlaster = (x: number, y: number, z: number): boolean | undefined => {
+    const i = Math.floor((x + size[0] / 2) / cell[0]);
+    const j = Math.floor((y + size[1] / 2) / cell[1]);
+    const k = Math.floor(z / cell[2]);
+    if (k >= count[2]) return undefined;
+    if (i < 0 || j < 0 || k < 0 || i >= count[0] || j >= count[1]) return true;
+    return inside[i + count[0] * (j + count[1] * k)] === OUTSIDE;
+  };
+  const kept: number[] = [];
+  const reach = Math.max(...cell);
+  for (let t = 0; t < mesh.triangles.length; t += 3) {
+    const [a, b, c] = [mesh.triangles[t] * 3, mesh.triangles[t + 1] * 3, mesh.triangles[t + 2] * 3];
+    const u = [0, 1, 2].map(n => points[b + n] - points[a + n]);
+    const v = [0, 1, 2].map(n => points[c + n] - points[a + n]);
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = Math.hypot(...normal) || 1;
+    const middle = [0, 1, 2].map(n => (points[a + n] + points[b + n] + points[c + n]) / 3);
+    // Look one cell to either side, so it doesn't matter which way round the file lists its corners.
+    const [ox, oy, oz] = normal.map(n => (n / length) * reach);
+    const front = isPlaster(middle[0] + ox, middle[1] + oy, middle[2] + oz);
+    const back = isPlaster(middle[0] - ox, middle[1] - oy, middle[2] - oz);
+    if (front || back) kept.push(mesh.triangles[t], mesh.triangles[t + 1], mesh.triangles[t + 2]);
+  }
+  return Uint32Array.from(kept);
 }
 
 /** The way up that holds the most water, so a cup stands on its foot. Leaves the model alone unless another way is clearly better. */

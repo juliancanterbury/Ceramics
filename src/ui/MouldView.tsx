@@ -5,7 +5,7 @@ import type { PieceModel } from '../data/types.ts';
 import { loadPiece } from '../model/pieces.ts';
 import { onModelAdded } from '../model/store.ts';
 import { Choice } from './fields.tsx';
-import type { CutDirection, MouldScene, SceneMould, ScenePiece } from './mouldScene.ts';
+import type { CutDirection, MouldScene, SceneMould, ScenePiece, Shown } from './mouldScene.ts';
 
 const inMm = (shape: MouldShape, unit: LengthUnit): SceneMould => {
   const mm = mmPerLength(unit);
@@ -21,6 +21,7 @@ export function MouldView({ model, shape, unit }: { model: PieceModel; shape?: M
   const [piece, setPiece] = useState<ScenePiece>();
   const [message, setMessage] = useState<string>();
   const [arrived, setArrived] = useState(0);
+  const [shown, setShown] = useState<Shown>('both');
   const [cut, setCut] = useState<CutDirection>('front');
   const [position, setPosition] = useState(50);
 
@@ -53,8 +54,8 @@ export function MouldView({ model, shape, unit }: { model: PieceModel; shape?: M
   const mould = shape && inMm(shape, unit);
   const mouldKey = JSON.stringify(mould);
   useEffect(() => {
-    if (scene && piece) scene.show(piece, mould, cut, position / 100);
-  }, [scene, piece, mouldKey, cut, position]);
+    if (scene && piece) scene.show(piece, mould, shown, cut, position / 100);
+  }, [scene, piece, mouldKey, shown, cut, position]);
 
   return (
     <section>
@@ -62,12 +63,13 @@ export function MouldView({ model, shape, unit }: { model: PieceModel; shape?: M
       <div ref={holder} className="view3d" role="img" aria-label={`3D view of ${model.fileName} in the mould`} hidden={message !== undefined} />
       {message && <p className="message" role="status">{message}</p>}
       <ul className="legend">
-        <li className="plaster">Plaster</li>
-        <li className="piece">Piece</li>
-        {fillInside && shape && cut !== 'off' && <li className="inside">Inside of the piece, no plaster</li>}
+        {shape && shown !== 'piece' && <li className="plaster">Plaster</li>}
+        {(!shape || shown !== 'mould') && <li className="piece">Piece</li>}
+        {fillInside && shape && shown === 'both' && cut !== 'off' && <li className="inside">Inside of the piece, no plaster</li>}
       </ul>
       {shape ? (
         <div className="pair cut">
+          <Choice label="Show" value={shown} onChange={setShown} options={[['both', 'Both'], ['piece', 'Piece'], ['mould', 'Mould']]} />
           <Choice label="Section cut" value={cut} onChange={setCut} options={[['off', 'Off'], ['front', 'Front'], ['side', 'Side'], ['level', 'Level']]} />
           {cut !== 'off' && (
             <label className="field">

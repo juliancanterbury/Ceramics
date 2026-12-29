@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { place, type Mesh, type MeshAnalysis, type Rotation } from '../core/mesh.ts';
+import { place, plasterSurface, type Mesh, type MeshAnalysis, type Rotation } from '../core/mesh.ts';
 
 /** Sizes in mm. */
 export type SceneMould = { kind: 'box'; x: number; y: number; z: number } | { kind: 'cylinder'; radius: number; z: number };
 export type CutDirection = 'off' | 'front' | 'side' | 'level';
+export type Shown = 'both' | 'piece' | 'mould';
 export interface ScenePiece { mesh: Mesh; analysis: MeshAnalysis; rotation: Rotation; mmPerUnit: number; fillInside: boolean }
 
 export const COLOURS = { plaster: '#dfe3e8', piece: '#b8613a', inside: '#8fb4d9' };
@@ -58,74 +59,91 @@ export class MouldScene {
   }
 
   /** Rebuilds the picture. `position` runs from 0 to 1 across the mould. */
-  show(piece: ScenePiece, mould: SceneMould | undefined, cut: CutDirection, position: number) {
+  show(piece: ScenePiece, mould: SceneMould | undefined, shown: Shown, cut: CutDirection, position: number) {
     this.clear();
     const placed = place(piece.mesh, piece.rotation);
     const scale = piece.mmPerUnit;
     const height = placed.size[2] * scale;
     const lift = mould ? mould.z - height : 0;
+    const showMould = mould !== undefined && shown !== 'piece';
+    const showPiece = !showMould || shown === 'both';
 
-    const raw = new THREE.BufferGeometry();
-    raw.setAttribute('position', new THREE.BufferAttribute(placed.points, 3));
-    raw.setIndex(new THREE.BufferAttribute(piece.mesh.triangles, 1));
-    const shape = toCreasedNormals(raw, Math.PI / 6);
-    raw.dispose();
-    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, order = 0) => {
+    const smooth = (triangles: Uint32Array) => {
+      const raw = new THREE.BufferGeometry();
+      raw.setAttribute('position', new THREE.BufferAttribute(placed.points, 3));
+      raw.setIndex(new THREE.BufferAttribute(triangles, 1));
+      const shape = toCreasedNormals(raw, Math.PI / 6);
+      raw.dispose();
+      return shape;
+    };
+    const shape = smooth(piece.mesh.triangles);
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], order = 0) => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.renderOrder = order;
       this.contents.add(mesh);
       return mesh;
     };
-    const addPiece = (material: THREE.Material, order = 0) => {
-      const mesh = add(shape, material, order);
+    const addPlaced = (geometry: THREE.BufferGeometry, material: THREE.Material, order = 0) => {
+      const mesh = add(geometry, material, order);
       mesh.scale.setScalar(scale);
       mesh.position.z = lift;
     };
 
-    if (!mould || cut === 'off') {
-      addPiece(new THREE.MeshStandardMaterial({ color: COLOURS.piece, roughness: 0.8, side: THREE.DoubleSide }));
-      if (mould) {
-        const block = this.block(mould);
-        add(block, new THREE.MeshStandardMaterial({ color: COLOURS.plaster, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, roughness: 1, ...behind(1) }), 1);
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(block, 30), new THREE.LineBasicMaterial({ color: '#7c8798' }));
-        this.contents.add(edges);
-      }
-    } else {
+    // Cutting: everything on the viewer's side of the plane is left out.
+    let face: THREE.BufferGeometry | undefined;
+    let clippingPlanes: THREE.Plane[] = [];
+    if (mould && cut !== 'off') {
       const { axis, normal } = CUTS[cut];
       const [low, high] = axis === 'z' ? [0, mould.z] : mould.kind === 'cylinder' ? [-mould.radius, mould.radius] : [-mould[axis] / 2, mould[axis] / 2];
       const at = low + (high - low) * Math.min(Math.max(position, 0.001), 0.999);
       const direction = new THREE.Vector3(...normal);
       this.plane.set(direction, -at * (direction.x + direction.y + direction.z));
-      const clippingPlanes = [this.plane];
-      add(this.block(mould), new THREE.MeshStandardMaterial({ color: COLOURS.plaster, roughness: 1, clippingPlanes, side: THREE.DoubleSide, ...behind(2) }));
-      // What is left of the piece, which shows as its rim and opening on top of the mould.
-      addPiece(new THREE.MeshStandardMaterial({ color: COLOURS.piece, roughness: 0.8, clippingPlanes, side: THREE.DoubleSide }));
-      if (axis !== 'z' && piece.fillInside) {
-        const opening = this.faceMaterial(piece, lift, height, true);
-        opening.setValues(behind(1));
-        add(this.cutFace(mould, 'z', mould.z), opening, 1);
-      }
+      clippingPlanes = [this.plane];
+      face = this.cutFace(mould, axis, at);
+    } else {
+      this.plane.set(new THREE.Vector3(0, 0, 1), 1e6);
+    }
+    const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, clippingPlanes });
 
-      // The cut face: plaster and the piece's inside are coloured in point by point.
-      const face = this.cutFace(mould, axis, at);
-      const backing = this.faceMaterial(piece, lift, height);
-      backing.setValues(behind(1));
-      add(face, backing, 2);
-      // Then the piece itself, wherever a line towards the viewer leaves its surface more often than it enters.
+    if (showPiece) addPlaced(shape, solid(COLOURS.piece));
+
+    if (showMould && showPiece && !face) {
+      // Uncut, the plaster is see-through so the piece can be seen in it.
+      const block = this.block(mould);
+      add(block, new THREE.MeshStandardMaterial({ color: COLOURS.plaster, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, roughness: 1, ...behind(1) }), 1);
+      this.contents.add(new THREE.LineSegments(new THREE.EdgesGeometry(block, 30), new THREE.LineBasicMaterial({ color: '#7c8798' })));
+    } else if (showMould) {
+      const plaster = solid(COLOURS.plaster);
+      plaster.setValues(behind(2));
+      // The top is drawn separately, because it has the opening in it.
+      const noTop = new THREE.MeshBasicMaterial({ visible: false });
+      add(this.block(mould), mould.kind === 'box' ? [plaster, plaster, plaster, plaster, noTop, plaster] : [plaster, noTop, plaster]);
+      if (cut !== 'level') add(this.cutFace(mould, 'z', mould.z), this.plasterMaterial(piece, lift, height, !showPiece, 1), 1);
+      if (!showPiece) {
+        const hollow = piece.fillInside ? smooth(plasterSurface(piece.mesh, placed.points, piece.analysis)) : shape;
+        addPlaced(hollow, solid(COLOURS.plaster));
+      }
+    }
+
+    if (face) {
+      // Mark where the cut goes through the piece: there, a line away from the viewer leaves its surface more often than it enters.
       const count = (side: THREE.Side, pass: THREE.StencilOp) => new THREE.MeshBasicMaterial({
         side, clippingPlanes, colorWrite: false, depthWrite: false, depthFunc: THREE.AlwaysDepth,
         stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: pass, stencilZFail: pass, stencilZPass: pass,
       });
-      addPiece(count(THREE.BackSide, THREE.IncrementWrapStencilOp), 3);
-      addPiece(count(THREE.FrontSide, THREE.DecrementWrapStencilOp), 3);
-      add(face, new THREE.MeshBasicMaterial({
-        color: COLOURS.piece, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
-      }), 4);
+      addPlaced(shape, count(THREE.BackSide, THREE.IncrementWrapStencilOp), 2);
+      addPlaced(shape, count(THREE.FrontSide, THREE.DecrementWrapStencilOp), 2);
+      const where = (stencilFunc: THREE.StencilFunc) => ({ stencilWrite: true, stencilRef: 0, stencilFunc });
+      if (showMould) {
+        const plaster = this.plasterMaterial(piece, lift, height, !showPiece, 1);
+        plaster.setValues(where(THREE.EqualStencilFunc));
+        add(face, plaster, 3);
+      }
+      if (showPiece) add(face, new THREE.MeshBasicMaterial({ color: COLOURS.piece, side: THREE.DoubleSide, ...where(THREE.NotEqualStencilFunc) }), 4);
     }
 
-    const size: [number, number, number] = !mould ? [placed.size[0] * scale, placed.size[1] * scale, height]
-      : mould.kind === 'box' ? [mould.x, mould.y, mould.z] : [mould.radius * 2, mould.radius * 2, mould.z];
-    this.frame(size);
+    this.frame(!mould ? [placed.size[0] * scale, placed.size[1] * scale, height]
+      : mould.kind === 'box' ? [mould.x, mould.y, mould.z] : [mould.radius * 2, mould.radius * 2, mould.z]);
     this.draw();
   }
 
@@ -148,7 +166,8 @@ export class MouldScene {
     return upright.translate(axis === 'x' ? at : 0, axis === 'y' ? at : 0, mould.z / 2);
   }
 
-  private faceMaterial(piece: ScenePiece, lift: number, height: number, openingOnly = false): THREE.Material {
+  /** For flat faces of the plaster. Colours in the inside of the piece point by point, or with `empty` leaves holes for it. */
+  private plasterMaterial(piece: ScenePiece, lift: number, height: number, empty: boolean, stepsBehind: number): THREE.Material {
     const { count, inside } = piece.analysis.cells;
     const cells = new THREE.Data3DTexture(inside as Uint8Array<ArrayBuffer>, ...count);
     cells.format = THREE.RedFormat;
@@ -158,27 +177,29 @@ export class MouldScene {
     const [x, y] = piece.analysis.size.map(s => s * piece.mmPerUnit);
     const material = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      ...behind(stepsBehind),
       uniforms: {
-        // For the opening: hide the plaster, and the part that has been cut away.
-        openingOnly: { value: openingOnly },
-        cut: { value: new THREE.Vector4(...this.plane.normal.toArray(), this.plane.constant) },
         cells: { value: cells },
         low: { value: new THREE.Vector3(-x / 2, -y / 2, lift) },
         size: { value: new THREE.Vector3(x, y, height) },
+        cut: { value: new THREE.Vector4(...this.plane.normal.toArray(), this.plane.constant) },
         plaster: { value: new THREE.Color(COLOURS.plaster) },
-        // Without filling, plaster goes inside the piece too.
-        inside: { value: new THREE.Color(piece.fillInside ? COLOURS.inside : COLOURS.plaster) },
+        inside: { value: new THREE.Color(COLOURS.inside) },
+        empty: { value: empty },
+        // Without filling, only the piece itself keeps plaster out. The cells store HOLLOW as 0.63 and SOLID as 1.
+        least: { value: piece.fillInside ? 0.5 : 0.8 },
       },
       vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
         precision highp sampler3D;
-        uniform sampler3D cells; uniform vec3 low, size, plaster, inside; varying vec3 at;
-        uniform bool openingOnly; uniform vec4 cut;
+        uniform sampler3D cells; uniform vec3 low, size, plaster, inside; uniform vec4 cut; uniform bool empty; uniform float least;
+        varying vec3 at;
         void main() {
+          if (dot(cut.xyz, at) + cut.w < -0.001) discard;
           vec3 p = (at - low) / size;
           bool near = all(greaterThanEqual(p, vec3(-0.001))) && all(lessThanEqual(p, vec3(1.001)));
-          bool isInside = near && texture(cells, p).r > 0.5;
-          if (openingOnly && (!isInside || dot(cut.xyz, at) + cut.w < 0.0)) discard;
+          bool isInside = near && texture(cells, p).r > least;
+          if (empty && isInside) discard;
           gl_FragColor = vec4(isInside ? inside : plaster, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -227,7 +248,7 @@ export class MouldScene {
     this.contents.traverse(o => {
       if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
         o.geometry.dispose();
-        (o.material as THREE.Material).dispose();
+        for (const m of [o.material].flat() as THREE.Material[]) m.dispose();
       }
     });
     this.scene.remove(this.contents);
