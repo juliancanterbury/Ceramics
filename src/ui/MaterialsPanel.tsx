@@ -71,7 +71,7 @@ export function MaterialsPanel({ data, update }: { data: CeramicsData; update: U
   return (
     <details>
       <summary>Materials</summary>
-      <p className="hint">What your materials are made of, for the chemistry. Pasting a whole Glazy recipe page adds its materials here. Common ones such as silica, whiting and the oxides are built in, using textbook figures.</p>
+      <p className="hint">What your materials are made of, for the chemistry. Pasting a whole Glazy recipe page adds its materials here. Common ones are built in, with typical figures. To use your supplier's instead, add a material here with the same name.</p>
       {data.materials.length > 0 && (
         <ul className="list">
           {data.materials.map(m => (editing === m.id ? (

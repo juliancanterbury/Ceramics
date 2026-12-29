@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { commonAnalysis } from './commonMaterials.ts';
 import { estimateLook, readFiring } from './firedLook.ts';
-import { calculateChemistry, standardAnalysis } from './umf.ts';
+import { calculateChemistry } from './umf.ts';
 
 const recipe = (parts: Record<string, number>) => Object.entries(parts).map(([name, amount]) => ({ name, amount }));
-const chemistry = (parts: Record<string, number>) => calculateChemistry(recipe(parts), standardAnalysis)!;
+const chemistry = (parts: Record<string, number>) => calculateChemistry(recipe(parts), commonAnalysis)!;
 const look = (parts: Record<string, number>, firing: string) => estimateLook(chemistry(parts), readFiring(firing));
 
 describe('chemistry', () => {
   it('works out textbook formulas', () => {
-    expect(standardAnalysis(' Whiting ')!.CaO).toBeCloseTo(56.03, 1);
-    expect(standardAnalysis('kaolin')!.Al2O3).toBeCloseTo(39.5, 1);
-    expect(standardAnalysis('Copper Carbonate')!.CuO).toBeCloseTo(71.95, 1);
+    expect(commonAnalysis(' Whiting ')!.CaO).toBeCloseTo(56.03, 1);
+    expect(commonAnalysis('kaolin')!.Al2O3).toBeCloseTo(39.5, 1);
+    expect(commonAnalysis('Copper Carbonate')!.CuO).toBeCloseTo(71.95, 1);
   });
 
   it('gives one of fluxes in all', () => {
@@ -21,7 +22,7 @@ describe('chemistry', () => {
     expect(umf.SiO2).toBeCloseTo(3.7, 1);
   });
 
-  it('has no formula without fluxes', () => expect(calculateChemistry(recipe({ silica: 100 }), standardAnalysis)).toBeUndefined());
+  it('has no formula without fluxes', () => expect(calculateChemistry(recipe({ silica: 100 }), commonAnalysis)).toBeUndefined());
 });
 
 describe('firing', () => {

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { COMMON_MATERIALS } from '../core/commonMaterials.ts';
 import { calculateGlazeBatch, totalOf, type Ingredient, type WeighedIngredient } from '../core/glaze.ts';
+import { materialKey } from '../core/umf.ts';
 import { addMaterials, analysisFinder } from '../data/materials.ts';
 import { readAnalysisTable } from '../data/pasteAnalysis.ts';
 import { readPastedRecipe } from '../data/pasteRecipe.ts';
 import { deleteRecord, stamp, upsert } from '../data/records.ts';
-import type { CeramicsData, SavedGlaze } from '../data/types.ts';
+import type { CeramicsData, SavedGlaze, SavedMaterial } from '../data/types.ts';
 import { Choice, NumberField } from './fields.tsx';
 import { grams, parseNumber } from './format.ts';
 import { GlazeChemistry } from './GlazeChemistry.tsx';
@@ -35,12 +37,44 @@ function readRows(rows: Row[]): Ingredient[] | undefined {
 
 const roundedTotal = (list: Ingredient[]) => Number(totalOf(list).toFixed(2));
 
-interface RowsProps { title: string; addLabel: string; rows: Row[]; onChange: (rows: Row[]) => void; hint?: string }
+const TYPE_OWN = '+';
 
-function IngredientRows({ title, addLabel, rows, onChange, hint }: RowsProps) {
+interface Group { group: string; names: string[] }
+
+/** What the dropdowns offer: the user's own materials, then the common ones they haven't got their own figures for. */
+function materialGroups(own: SavedMaterial[]): Group[] {
+  const ownKeys = new Set(own.map(m => materialKey(m.name)));
+  return [
+    { group: 'Your materials', names: own.map(m => m.name) },
+    ...COMMON_MATERIALS.map(g => ({ group: g.group, names: g.materials.map(m => m.name).filter(n => !ownKeys.has(materialKey(n))) })),
+  ].filter(g => g.names.length > 0);
+}
+
+const forColour = (g: Group) => (g.group === 'Colourants' || g.group === 'Opacifiers' ? 0 : 1);
+
+interface RowsProps { title: string; addLabel: string; groups: Group[]; rows: Row[]; onChange: (rows: Row[]) => void; hint?: string }
+
+function IngredientRows({ title, addLabel, groups, rows, onChange, hint }: RowsProps) {
+  const list = useRef<HTMLFieldSetElement>(null);
+  /** The box to go to once a new row is on the page. */
+  const goTo = useRef<string>(undefined);
+  useEffect(() => {
+    if (goTo.current) list.current?.querySelector<HTMLInputElement>(`[aria-label="${goTo.current}"]`)?.focus();
+    goTo.current = undefined;
+  }, [rows]);
+
+  /** Uses the first blank row, or a new one. */
+  function add(choice: string) {
+    const row = choice === TYPE_OWN ? BLANK : { name: choice, amount: '' };
+    const blank = rows.findIndex(isBlank);
+    const at = blank === -1 ? rows.length : blank;
+    goTo.current = `${title}: ${choice === TYPE_OWN ? 'ingredient' : 'amount'} ${at + 1}`;
+    onChange(blank === -1 ? [...rows, row] : rows.map((r, i) => (i === at ? { ...row } : r)));
+  }
+
   const change = (at: number, part: Partial<Row>) => onChange(rows.map((r, i) => (i === at ? { ...r, ...part } : r)));
   return (
-    <fieldset className="ingredients">
+    <fieldset className="ingredients" ref={list}>
       <legend className="field-label">{title}</legend>
       {rows.map((row, i) => (
         <div className="ingredient" key={i}>
@@ -53,7 +87,15 @@ function IngredientRows({ title, addLabel, rows, onChange, hint }: RowsProps) {
         </div>
       ))}
       <div className="buttons">
-        <button type="button" onClick={() => onChange([...rows, BLANK])}>{addLabel}</button>
+        <select aria-label={addLabel} value="" onChange={e => { if (e.target.value) add(e.target.value); }}>
+          <option value="">{addLabel}</option>
+          <option value={TYPE_OWN}>Type a name</option>
+          {groups.map(g => (
+            <optgroup key={g.group} label={g.group}>
+              {g.names.map(n => <option key={n} value={n}>{n}</option>)}
+            </optgroup>
+          ))}
+        </select>
         {hint && <span className="hint">{hint}</span>}
       </div>
     </fieldset>
@@ -124,6 +166,8 @@ export function GlazeCalculator({ data, update }: { data: CeramicsData; update: 
   const result = recipe && !problem ? calculateGlazeBatch({ ...recipe, batchG, containerG, together: weighing === 'together' }) : undefined;
   const showScale = weighing === 'together' || containerG > 0;
 
+  const groups = useMemo(() => materialGroups(data.materials), [data.materials]);
+  const colourFirst = useMemo(() => [...groups].sort((a, b) => forColour(a) - forColour(b)), [groups]);
   const analysisOf = useMemo(() => analysisFinder(data.materials), [data.materials]);
 
   function show(glaze: SavedGlaze) {
@@ -175,9 +219,9 @@ export function GlazeCalculator({ data, update }: { data: CeramicsData; update: 
         <section aria-label="Recipe">
           <PastePanel onRecipe={fillIn} />
           {note && <p className="message" role="status">{note}</p>}
-          <IngredientRows title="Base recipe" addLabel="Add ingredient" rows={form.base} onChange={set('base')}
+          <IngredientRows title="Base recipe" addLabel="Add an ingredient" groups={groups} rows={form.base} onChange={set('base')}
             hint={base && base.length > 0 ? `Adds up to ${roundedTotal(base)}%` : undefined} />
-          <IngredientRows title="Added on top" addLabel="Add colourant" rows={form.extras} onChange={set('extras')}
+          <IngredientRows title="Added on top" addLabel="Add a colourant" groups={colourFirst} rows={form.extras} onChange={set('extras')}
             hint={form.extras.length === 0 ? 'Oxides, stains and opacifiers' : undefined} />
         </section>
 

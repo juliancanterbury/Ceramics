@@ -22,52 +22,15 @@ export const GLASS_FORMERS: Oxide[] = ['SiO2'];
 
 export const analysisTotal = (analysis: Analysis) => Object.values(analysis).reduce((sum, n) => sum + n, 0);
 
-/** Works out an analysis from moles of each oxide, plus the weight of what burns off. */
-function fromFormula(moles: Analysis, burnsOff = 0): Analysis {
+/** Works out an analysis from moles of each oxide, plus the weight of what burns off. That is below zero for one that takes up oxygen. */
+export function analysisFromFormula(moles: Analysis, burnsOff = 0): Analysis {
   const entries = Object.entries(moles) as [Oxide, number][];
   const total = entries.reduce((sum, [oxide, n]) => sum + n * WEIGHT[oxide], burnsOff);
   return Object.fromEntries(entries.map(([oxide, n]) => [oxide, (n * WEIGHT[oxide] * 100) / total]));
 }
 
-const CO2 = 44.009;
-const H2O = 18.015;
-
-/** Textbook formulas, for materials nobody has entered. Real clays and feldspars vary, so the user's own figures come first. */
-const STANDARD: [names: string[], analysis: Analysis][] = [
-  [['silica', 'quartz', 'flint'], { SiO2: 100 }],
-  [['whiting', 'calcium carbonate'], fromFormula({ CaO: 1 }, CO2)],
-  [['wollastonite'], fromFormula({ CaO: 1, SiO2: 1 })],
-  [['dolomite'], fromFormula({ CaO: 1, MgO: 1 }, 2 * CO2)],
-  [['talc'], fromFormula({ MgO: 3, SiO2: 4 }, H2O)],
-  [['kaolin', 'china clay'], fromFormula({ Al2O3: 1, SiO2: 2 }, 2 * H2O)],
-  [['potash feldspar'], fromFormula({ K2O: 1, Al2O3: 1, SiO2: 6 })],
-  [['soda feldspar'], fromFormula({ Na2O: 1, Al2O3: 1, SiO2: 6 })],
-  [['spodumene'], fromFormula({ Li2O: 1, Al2O3: 1, SiO2: 4 })],
-  [['alumina'], { Al2O3: 100 }],
-  [['alumina hydrate'], fromFormula({ Al2O3: 1 }, 3 * H2O)],
-  [['magnesium carbonate'], fromFormula({ MgO: 1 }, CO2)],
-  [['strontium carbonate'], fromFormula({ SrO: 1 }, CO2)],
-  [['barium carbonate'], fromFormula({ BaO: 1 }, CO2)],
-  [['lithium carbonate'], fromFormula({ Li2O: 1 }, CO2)],
-  [['zinc oxide', 'zinc'], { ZnO: 100 }],
-  [['tin oxide', 'tin'], { SnO2: 100 }],
-  [['titanium dioxide', 'titanium oxide'], { TiO2: 100 }],
-  [['zircopax', 'zirconium silicate', 'zircon'], fromFormula({ ZrO2: 1, SiO2: 1 })],
-  [['red iron oxide', 'iron oxide', 'iron oxide red'], { Fe2O3: 100 }],
-  [['cobalt carbonate'], fromFormula({ CoO: 1 }, CO2)],
-  [['cobalt oxide'], { Co3O4: 100 }],
-  [['copper oxide', 'black copper oxide'], { CuO: 100 }],
-  [['copper carbonate'], fromFormula({ CuO: 2 }, CO2 + H2O)],
-  [['chrome oxide', 'chromium oxide'], { Cr2O3: 100 }],
-  [['manganese dioxide'], { MnO2: 100 }],
-  [['nickel oxide'], { NiO: 100 }],
-];
-
 /** The same name however it was typed. */
 export const materialKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-
-const standardByName = new Map(STANDARD.flatMap(([names, analysis]) => names.map(n => [n, analysis] as const)));
-export const standardAnalysis = (name: string): Analysis | undefined => standardByName.get(materialKey(name));
 
 export interface Chemistry {
   /** Moles of each oxide for one mole of fluxes. */

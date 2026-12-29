@@ -129,6 +129,7 @@ input[type='range'] { width: 100%; min-height: 3rem; margin: 0; accent-color: va
 .ingredient .input-wrap input { padding-right: 1.9rem; font-size: 1.0625rem; }
 .ingredient button { padding: 0; }
 .ingredients .buttons { justify-content: space-between; }
+.ingredients select { width: auto; max-width: 100%; font-weight: 600; }
 
 .weigh-list { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .weigh-list :is(th, td) { padding: 0.55rem 0 0.55rem 0.75rem; text-align: right; border-top: 1px solid var(--rule); vertical-align: baseline; }
