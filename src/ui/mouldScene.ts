@@ -7,9 +7,11 @@ import { place, plasterSurface, type Mesh, type MeshAnalysis, type Rotation } fr
 export type SceneMould = { kind: 'box'; x: number; y: number; z: number } | { kind: 'cylinder'; radius: number; z: number };
 export type CutDirection = 'off' | 'front' | 'side' | 'level';
 export type Shown = 'both' | 'piece' | 'mould';
+/** What the section cut goes through, when both are shown. */
+export type CutThrough = 'both' | 'mould';
 export interface ScenePiece { mesh: Mesh; analysis: MeshAnalysis; rotation: Rotation; mmPerUnit: number; fillInside: boolean }
 
-export const COLOURS = { plaster: '#dfe3e8', piece: '#b8613a', inside: '#8fb4d9' };
+export const COLOURS = { plaster: '#dfe3e8', piece: '#ebbd9b', inside: '#8fb4d9' };
 
 /** The mould stands on z = 0, centred, with the piece's opening level with the top. The cut removes the side facing the viewer. */
 const CUTS = {
@@ -40,10 +42,13 @@ export class MouldScene {
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener('change', this.draw);
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8a93a3', 2.2));
-    const lamp = new THREE.DirectionalLight('#ffffff', 1.8);
-    lamp.position.set(-1, -2, 3);
-    this.scene.add(lamp);
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#c3c8d1', 1.8));
+    // The lamp travels with the viewer, up and to the left, so it always rakes across the surface and picks out its detail.
+    const lamp = new THREE.DirectionalLight('#ffffff', 2.3);
+    lamp.position.set(-1.6, 1.3, 0.8);
+    this.camera.add(lamp, lamp.target);
+    lamp.target.position.set(0, 0, -1);
+    this.scene.add(this.camera);
     this.watcher = new ResizeObserver(() => this.resize());
     this.watcher.observe(holder);
     this.resize();
@@ -59,7 +64,7 @@ export class MouldScene {
   }
 
   /** Rebuilds the picture. `position` runs from 0 to 1 across the mould. */
-  show(piece: ScenePiece, mould: SceneMould | undefined, shown: Shown, cut: CutDirection, position: number) {
+  show(piece: ScenePiece, mould: SceneMould | undefined, shown: Shown, cut: CutDirection, through: CutThrough, position: number) {
     this.clear();
     const placed = place(piece.mesh, piece.rotation);
     const scale = piece.mmPerUnit;
@@ -67,6 +72,8 @@ export class MouldScene {
     const lift = mould ? mould.z - height : 0;
     const showMould = mould !== undefined && shown !== 'piece';
     const showPiece = !showMould || shown === 'both';
+    /** The piece stands whole in the cut mould. */
+    const whole = showMould && showPiece && cut !== 'off' && through === 'mould';
 
     const smooth = (triangles: Uint32Array) => {
       const raw = new THREE.BufferGeometry();
@@ -103,9 +110,10 @@ export class MouldScene {
     } else {
       this.plane.set(new THREE.Vector3(0, 0, 1), 1e6);
     }
-    const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, clippingPlanes });
+    const solid = (color: string, planes = clippingPlanes) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, clippingPlanes: planes });
 
-    if (showPiece) addPlaced(shape, solid(COLOURS.piece));
+    if (showPiece) addPlaced(shape, solid(COLOURS.piece, whole ? [] : clippingPlanes));
 
     if (showMould && showPiece && !face) {
       // Uncut, the plaster is see-through so the piece can be seen in it.
@@ -118,7 +126,7 @@ export class MouldScene {
       // The top is drawn separately, because it has the opening in it.
       const noTop = new THREE.MeshBasicMaterial({ visible: false });
       add(this.block(mould), mould.kind === 'box' ? [plaster, plaster, plaster, plaster, noTop, plaster] : [plaster, noTop, plaster]);
-      if (cut !== 'level') add(this.cutFace(mould, 'z', mould.z), this.plasterMaterial(piece, lift, height, !showPiece, 1), 1);
+      if (cut !== 'level') add(this.cutFace(mould, 'z', mould.z), this.plasterMaterial(piece, lift, height, !showPiece || whole, 1), 1);
       if (!showPiece) {
         const hollow = piece.fillInside ? smooth(plasterSurface(piece.mesh, placed.points, piece.analysis)) : shape;
         addPlaced(hollow, solid(COLOURS.plaster));
@@ -135,11 +143,11 @@ export class MouldScene {
       addPlaced(shape, count(THREE.FrontSide, THREE.DecrementWrapStencilOp), 2);
       const where = (stencilFunc: THREE.StencilFunc) => ({ stencilWrite: true, stencilRef: 0, stencilFunc });
       if (showMould) {
-        const plaster = this.plasterMaterial(piece, lift, height, !showPiece, 1);
+        const plaster = this.plasterMaterial(piece, lift, height, !showPiece || whole, 1);
         plaster.setValues(where(THREE.EqualStencilFunc));
         add(face, plaster, 3);
       }
-      if (showPiece) add(face, new THREE.MeshBasicMaterial({ color: COLOURS.piece, side: THREE.DoubleSide, ...where(THREE.NotEqualStencilFunc) }), 4);
+      if (showPiece && !whole) add(face, new THREE.MeshBasicMaterial({ color: COLOURS.piece, side: THREE.DoubleSide, ...where(THREE.NotEqualStencilFunc) }), 4);
     }
 
     this.frame(!mould ? [placed.size[0] * scale, placed.size[1] * scale, height]

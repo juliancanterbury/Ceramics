@@ -111,5 +111,5 @@ input[type='range'] { width: 100%; min-height: 3rem; margin: 0; accent-color: va
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin: 0; padding: 0; font-size: 0.95rem; }
 .legend li::before { content: ''; display: inline-block; width: 0.9rem; height: 0.9rem; margin-right: 0.45rem; border: 1px solid var(--line); border-radius: 3px; vertical-align: -0.1rem; }
 .legend .plaster::before { background: #dfe3e8; }
-.legend .piece::before { background: #b8613a; }
+.legend .piece::before { background: #ebbd9b; }
 .legend .inside::before { background: #8fb4d9; }
