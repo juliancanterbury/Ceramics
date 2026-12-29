@@ -25,4 +25,6 @@ export interface CeramicsData {
   schemaVersion: 1;
   plasterMixes: PlasterMix[];
   moulds: SavedMould[];
+  /** What was deleted and when, so other devices remove it too instead of bringing it back. */
+  deleted: SavedRecord[];
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { mergeData, parseData } from '../data/records.ts';
+import { importData, parseData } from '../data/records.ts';
 import type { CeramicsData } from '../data/types.ts';
 import type { UpdateData } from './useCeramicsData.ts';
 
@@ -20,7 +20,7 @@ export function BackupPanel({ data, update }: { data: CeramicsData; update: Upda
   async function importFile(file: File) {
     try {
       const incoming = parseData(await file.text());
-      if (update(current => mergeData(current, incoming))) {
+      if (update(current => importData(current, incoming))) {
         setStatus({ text: `Imported ${file.name}. Where both had the same record, the newest was kept.` });
       }
     } catch (e) {
@@ -30,8 +30,8 @@ export function BackupPanel({ data, update }: { data: CeramicsData; update: Upda
 
   return (
     <details>
-      <summary>Backup and other devices</summary>
-      <p className="hint">Saved moulds and mixes stay in this browser on this device. Export a file to back them up, or import it on another device.</p>
+      <summary>Backup</summary>
+      <p className="hint">Export a file to keep a copy of your moulds and mixes. Importing one adds to what's here, and brings back anything deleted since.</p>
       <div className="buttons">
         <button type="button" onClick={exportFile}>Export backup</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Import backup</button>

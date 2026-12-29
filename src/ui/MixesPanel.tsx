@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { stamp, upsert } from '../data/records.ts';
+import { deleteRecord, stamp, upsert } from '../data/records.ts';
 import type { CeramicsData, PlasterMix } from '../data/types.ts';
 import { NumberField } from './fields.tsx';
 import { parseNumber } from './format.ts';
@@ -18,13 +18,13 @@ function MixEditor({ mix, inUse = 0, isLast, update, onDone }: EditorProps) {
   const changed = !mix || name.trim() !== mix.name || plasterPerWater !== mix.plasterPerWater || yieldCm3PerLitre !== mix.yieldCm3PerLitre;
 
   function save() {
-    const record = stamp({ name: name.trim(), plasterPerWater, yieldCm3PerLitre }, mix?.id);
+    const record = stamp({ name: name.trim(), plasterPerWater, yieldCm3PerLitre }, mix);
     if (update(d => ({ ...d, plasterMixes: upsert(d.plasterMixes, record) }))) onDone?.();
   }
 
   function remove() {
     if (!mix || !window.confirm(`Delete the mix "${mix.name}"? This can't be undone.`)) return;
-    update(d => ({ ...d, plasterMixes: d.plasterMixes.filter(m => m.id !== mix.id) }));
+    update(d => deleteRecord(d, mix));
   }
 
   return (
@@ -53,7 +53,7 @@ export function MixesPanel({ data, update }: { data: CeramicsData; update: Updat
       <summary>Plaster mixes</summary>
       <p className="hint">These start from the printed mouldmaking sheet. Replace them with your own test results. Saved moulds use the updated figures.</p>
       {data.plasterMixes.map(m => (
-        // Keyed by the change date too, so the fields refresh after an import.
+        // Keyed by the change date too, so the fields refresh after an import or sync.
         <MixEditor key={m.id + m.modifiedAt} mix={m} update={update}
           inUse={data.moulds.filter(s => s.mixId === m.id).length} isLast={data.plasterMixes.length === 1} />
       ))}

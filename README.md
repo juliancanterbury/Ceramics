@@ -24,10 +24,19 @@ After that, every push to `main` tests and publishes the site. Published sites a
 | Folder | What it holds |
 | --- | --- |
 | `src/core` | The maths. No interface or storage code, so it can be reused elsewhere. |
-| `src/data` | Record types, starting values, backup files and storage. Only `storage.ts` knows where data is kept. |
+| `src/data` | Record types, starting values, backup files and storage. `storage.ts` is the only file that saves on the device, and `cloud.ts` the only one that talks to Firebase. |
 | `src/ui` | React screens. |
 
-To add a calculator such as slip or glaze: put its maths and tests in `src/core`, its records in `src/data/types.ts` (with a check in `records.ts`), and its screen in `src/ui`. Changing the saved format of existing data means raising `schemaVersion` and converting old data in `parseData`.
+To add a calculator such as slip or glaze: put its maths and tests in `src/core`, its records in `src/data/types.ts` (with a check in `records.ts` and a line in each function in `sync.ts`), and its screen in `src/ui`. Changing the saved format of existing data means raising `schemaVersion` and converting old data in `parseData`.
+
+## Syncing
+
+Moulds and mixes are always saved on the device first, so the app works offline and without signing in. Once signed in, they also sync through the free Firebase project `ceramics-f68a6`:
+
+- For each record the most recent change wins. Deletions are recorded too, so a deleted mould stays deleted everywhere.
+- After time offline, the device compares its data with what is online and exchanges whatever is newer.
+- The Firebase values in `cloud.ts` are meant to be public. The rules in `firestore.rules` keep each person's data private to their sign-in. That file is a copy: to change the live rules, publish them in the Firebase console under Firestore > Rules.
+- Accounts are added in the Firebase console under Authentication > Users. Sign-up should be turned off there, under Settings > User actions.
 
 ## Plaster figures
 

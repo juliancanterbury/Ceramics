@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { calculatePlasterMix, CalculationError, type LengthUnit, type MouldShape, type PlasterMixResult } from '../core/plaster.ts';
-import { stamp, upsert } from '../data/records.ts';
+import { deleteRecord, stamp, upsert } from '../data/records.ts';
 import type { CeramicsData, SavedMould } from '../data/types.ts';
 import { Choice, NumberField } from './fields.tsx';
 import { cm3, kilos, parseNumber } from './format.ts';
@@ -50,11 +50,19 @@ function formFrom(mould: SavedMould): Form {
 export function PlasterCalculator({ data, update }: { data: CeramicsData; update: UpdateData }) {
   const [form, setForm] = useState<Form>(() => ({ ...EMPTY, mixId: data.plasterMixes[0]?.id ?? '' }));
   const [name, setName] = useState('');
-  const [openId, setOpenId] = useState<string>();
+  /** The saved mould in the form, as it was when opened. */
+  const [opened, setOpened] = useState<SavedMould>();
   const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm(f => ({ ...f, [key]: value }));
 
   const mix = data.plasterMixes.find(m => m.id === form.mixId);
-  const openMould = data.moulds.find(m => m.id === openId);
+  const openMould = data.moulds.find(m => m.id === opened?.id);
+
+  // When another device changes the open mould, show the change, unless there are unsaved edits here.
+  useEffect(() => {
+    if (!openMould || !opened || openMould.modifiedAt === opened.modifiedAt) return;
+    if (name === opened.name && JSON.stringify(form) === JSON.stringify(formFrom(opened))) show(openMould);
+  }, [openMould]);
+
   const sizes = form.kind === 'box' ? [form.length, form.width, form.height] : [form.diameter, form.height];
 
   let result: PlasterMixResult | undefined;
@@ -74,24 +82,28 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
     }
   }
 
-  function save(id?: string) {
+  function show(mould: SavedMould) {
+    setForm(formFrom(mould));
+    setName(mould.name);
+    setOpened(mould);
+  }
+
+  function save(previous?: SavedMould) {
     const record = stamp({
       name: name.trim(), shape: shapeFrom(form), unit: form.unit,
       modelCm3: orZero(form.modelCm3), wastePercent: orZero(form.wastePercent), mixId: form.mixId,
-    }, id);
-    if (update(d => ({ ...d, moulds: upsert(d.moulds, record) }))) setOpenId(record.id);
+    }, previous);
+    if (update(d => ({ ...d, moulds: upsert(d.moulds, record) }))) show(record);
   }
 
   function open(mould: SavedMould) {
-    setForm(formFrom(mould));
-    setName(mould.name);
-    setOpenId(mould.id);
+    show(mould);
     window.scrollTo({ top: 0 });
   }
 
   function remove(mould: SavedMould) {
     if (!window.confirm(`Delete "${mould.name}"? This can't be undone.`)) return;
-    if (update(d => ({ ...d, moulds: d.moulds.filter(m => m.id !== mould.id) })) && openId === mould.id) setOpenId(undefined);
+    update(d => deleteRecord(d, mould));
   }
 
   return (
@@ -148,7 +160,7 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
 
       <section>
         <h2>Saved moulds</h2>
-        <form className="save-row" onSubmit={e => { e.preventDefault(); save(openMould?.id); }}>
+        <form className="save-row" onSubmit={e => { e.preventDefault(); save(openMould); }}>
           <label className="field">
             <span className="field-label">Mould name</span>
             <input type="text" value={name} onChange={e => setName(e.target.value)} />
@@ -160,7 +172,7 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
           <ul className="list">
             {data.moulds.map(m => (
               <li key={m.id}>
-                <span>{m.name}{m.id === openId && <span className="hint"> (open)</span>}</span>
+                <span>{m.name}{m.id === opened?.id && <span className="hint"> (open)</span>}</span>
                 <button type="button" onClick={() => open(m)} aria-label={`Open ${m.name}`}>Open</button>
                 <button type="button" onClick={() => remove(m)} aria-label={`Delete ${m.name}`}>Delete</button>
               </li>

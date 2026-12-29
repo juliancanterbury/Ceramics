@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sorted } from '../data/records.ts';
 import { loadData, saveData, STORAGE_KEY } from '../data/storage.ts';
 import type { CeramicsData } from '../data/types.ts';
 
@@ -8,27 +9,34 @@ export function useCeramicsData() {
   const [initial] = useState(() => loadData());
   const [data, setData] = useState(initial.data);
   const [problem, setProblem] = useState(initial.problem);
+  // Always the latest data, so a change that arrives mid-way through another one builds on it.
+  const latest = useRef(initial.data);
+
+  const show = useCallback((next: CeramicsData) => {
+    latest.current = next;
+    setData(next);
+  }, []);
 
   // Pick up changes made in another tab, so this one doesn't save over them.
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY) setData(loadData().data); };
+    const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY) show(loadData().data); };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [show]);
 
   /** Returns false, leaving everything as it was, if the browser refuses to save. */
-  const update: UpdateData = change => {
-    const next = change(data);
+  const update: UpdateData = useCallback(change => {
+    const next = change(latest.current);
     try {
       saveData(next);
     } catch {
       setProblem('That could not be saved: this browser\'s storage is full or blocked.');
       return false;
     }
-    setData(next);
+    show(next);
     setProblem(undefined);
     return true;
-  };
+  }, [show]);
 
-  return { data, update, problem };
+  return { data: useMemo(() => sorted(data), [data]), update, problem };
 }

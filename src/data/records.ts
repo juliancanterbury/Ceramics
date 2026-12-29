@@ -1,4 +1,4 @@
-import type { CeramicsData, SavedRecord } from './types.ts';
+import type { CeramicsData, PlasterMix, SavedMould, SavedRecord } from './types.ts';
 
 export function newId(): string {
   // randomUUID is missing when a phone opens the dev server over plain http, so build the id from random bytes.
@@ -6,8 +6,15 @@ export function newId(): string {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function stamp<T extends object>(record: T, id: string = newId()): T & SavedRecord {
-  return { ...record, id, modifiedAt: new Date().toISOString() };
+/** Now, or just after `previous`, so an edit still counts as newer if another device's clock runs fast. */
+function changedAt(previous?: SavedRecord): string {
+  const after = previous ? Date.parse(previous.modifiedAt) + 1 : 0;
+  return new Date(Math.max(Date.now(), after)).toISOString();
+}
+
+/** Marks a record as changed now. Pass the copy it replaces, if there is one, to keep its id. */
+export function stamp<T extends object>(record: T, previous?: SavedRecord): T & SavedRecord {
+  return { ...record, id: previous?.id ?? newId(), modifiedAt: changedAt(previous) };
 }
 
 /** Adds the record, or replaces the one with the same id. */
@@ -15,19 +22,46 @@ export function upsert<T extends SavedRecord>(list: T[], record: T): T[] {
   return list.some(r => r.id === record.id) ? list.map(r => (r.id === record.id ? record : r)) : [...list, record];
 }
 
-function mergeLists<T extends SavedRecord>(current: T[], incoming: T[]): T[] {
-  return incoming.reduce((list, record) => {
-    const existing = list.find(r => r.id === record.id);
-    return existing && existing.modifiedAt >= record.modifiedAt ? list : upsert(list, record);
-  }, current);
+export function deleteRecord(data: CeramicsData, record: SavedRecord): CeramicsData {
+  return {
+    ...data,
+    plasterMixes: data.plasterMixes.filter(r => r.id !== record.id),
+    moulds: data.moulds.filter(r => r.id !== record.id),
+    deleted: upsert(data.deleted, { id: record.id, modifiedAt: changedAt(record) }),
+  };
 }
 
-/** Combines two sets of data. Where both have a record, the most recently changed one wins. */
-export function mergeData(current: CeramicsData, incoming: CeramicsData): CeramicsData {
+/** Same order on every device, whatever order the records arrived in. */
+export function sorted(data: CeramicsData): CeramicsData {
+  const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
+    a.name.localeCompare(b.name, 'en-AU', { numeric: true }) || (a.id < b.id ? -1 : 1);
+  return {
+    ...data,
+    plasterMixes: [...data.plasterMixes].sort((a, b) => a.plasterPerWater - b.plasterPerWater || byName(a, b)),
+    moulds: [...data.moulds].sort(byName),
+  };
+}
+
+/**
+ * Adds a backup file to the current data, keeping the newer copy of each record. A backup never deletes anything,
+ * and it brings back records deleted since it was made.
+ */
+export function importData(current: CeramicsData, backup: CeramicsData): CeramicsData {
+  const deleted = new Map(current.deleted.map(r => [r.id, r]));
+  const bringIn = <T extends SavedRecord>(list: T[], incoming: T[]): T[] => incoming.reduce((result, record) => {
+    const tombstone = deleted.get(record.id);
+    if (tombstone) {
+      deleted.delete(record.id);
+      return upsert(result, stamp(record, tombstone));
+    }
+    const existing = result.find(r => r.id === record.id);
+    return existing && existing.modifiedAt >= record.modifiedAt ? result : upsert(result, record);
+  }, list);
   return {
     schemaVersion: 1,
-    plasterMixes: mergeLists(current.plasterMixes, incoming.plasterMixes),
-    moulds: mergeLists(current.moulds, incoming.moulds),
+    plasterMixes: bringIn(current.plasterMixes, backup.plasterMixes),
+    moulds: bringIn(current.moulds, backup.moulds),
+    deleted: [...deleted.values()],
   };
 }
 
@@ -36,17 +70,21 @@ const isObject = (v: unknown): v is Unknown => typeof v === 'object' && v !== nu
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const notNegative = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-function isRecord(v: unknown): v is Unknown {
-  return isObject(v) && typeof v.id === 'string' && v.id !== '' && typeof v.name === 'string'
-    && typeof v.modifiedAt === 'string' && !Number.isNaN(Date.parse(v.modifiedAt));
+// Ids are also used as database document names, which can't contain slashes. Dates must be in the one format that sorts as text.
+export function isSavedRecord(v: unknown): v is SavedRecord {
+  return isObject(v) && typeof v.id === 'string' && /^[a-z0-9][a-z0-9.-]{0,99}$/i.test(v.id)
+    && typeof v.modifiedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v.modifiedAt)
+    && !Number.isNaN(Date.parse(v.modifiedAt));
 }
 
-function isMix(v: unknown): boolean {
-  return isRecord(v) && positive(v.plasterPerWater) && positive(v.yieldCm3PerLitre);
+const isNamed = (v: unknown): v is Unknown => isObject(v) && isSavedRecord(v) && 'name' in v && typeof v.name === 'string';
+
+export function isMix(v: unknown): v is PlasterMix {
+  return isNamed(v) && positive(v.plasterPerWater) && positive(v.yieldCm3PerLitre);
 }
 
-function isMould(v: unknown): boolean {
-  if (!isRecord(v) || !isObject(v.shape)) return false;
+export function isMould(v: unknown): v is SavedMould {
+  if (!isNamed(v) || !isObject(v.shape)) return false;
   const s = v.shape;
   const shapeOk = positive(s.height)
     && (s.kind === 'box' ? positive(s.length) && positive(s.width) : s.kind === 'cylinder' && positive(s.diameter));
@@ -66,8 +104,10 @@ export function parseData(json: string): CeramicsData {
     throw new Error('That file is not a Ceramics backup.');
   }
   if (value.schemaVersion !== 1) throw new Error('That backup was made by a different version of the app.');
-  if (!value.plasterMixes.every(isMix) || !value.moulds.every(isMould)) {
+  // Data saved before syncing was added has no list of deletions.
+  const deleted: unknown = value.deleted ?? [];
+  if (!value.plasterMixes.every(isMix) || !value.moulds.every(isMould) || !Array.isArray(deleted) || !deleted.every(isSavedRecord)) {
     throw new Error('Some records in that backup are damaged, so nothing was imported.');
   }
-  return value as unknown as CeramicsData;
+  return { schemaVersion: 1, plasterMixes: value.plasterMixes, moulds: value.moulds, deleted };
 }
