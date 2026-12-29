@@ -7,7 +7,7 @@ const shared: SharedMould = {
   mould: { id: 'abc123', modifiedAt: at, name: 'Cup', shape: { kind: 'box', length: 15, width: 15, height: 12 }, unit: 'cm', modelCm3: 400, wastePercent: 10, mixId: 'theirs' },
   mix: { id: 'theirs', modifiedAt: at, name: 'Studio', plasterPerWater: 1.35, yieldCm3PerLitre: 1490 },
 };
-const empty: CeramicsData = { schemaVersion: 1, plasterMixes: [], moulds: [], deleted: [] };
+const empty: CeramicsData = { schemaVersion: 1, plasterMixes: [], moulds: [], glazes: [], materials: [], deleted: [] };
 
 describe('share links', () => {
   it('carry the id to the other end', () => {

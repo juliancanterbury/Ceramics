@@ -1,5 +1,6 @@
 import { isRotation } from '../core/mesh.ts';
-import type { CeramicsData, PieceModel, PlasterMix, SavedMould, SavedRecord } from './types.ts';
+import { analysisTotal, isOxide } from '../core/umf.ts';
+import type { CeramicsData, PieceModel, PlasterMix, SavedGlaze, SavedMaterial, SavedMould, SavedRecord } from './types.ts';
 
 export function newId(): string {
   // randomUUID is missing when a phone opens the dev server over plain http, so build the id from random bytes.
@@ -28,6 +29,8 @@ export function deleteRecord(data: CeramicsData, record: SavedRecord): CeramicsD
     ...data,
     plasterMixes: data.plasterMixes.filter(r => r.id !== record.id),
     moulds: data.moulds.filter(r => r.id !== record.id),
+    glazes: data.glazes.filter(r => r.id !== record.id),
+    materials: data.materials.filter(r => r.id !== record.id),
     deleted: upsert(data.deleted, { id: record.id, modifiedAt: changedAt(record) }),
   };
 }
@@ -40,6 +43,8 @@ export function sorted(data: CeramicsData): CeramicsData {
     ...data,
     plasterMixes: [...data.plasterMixes].sort((a, b) => a.plasterPerWater - b.plasterPerWater || byName(a, b)),
     moulds: [...data.moulds].sort(byName),
+    glazes: [...data.glazes].sort(byName),
+    materials: [...data.materials].sort(byName),
   };
 }
 
@@ -62,6 +67,8 @@ export function importData(current: CeramicsData, backup: CeramicsData): Ceramic
     schemaVersion: 1,
     plasterMixes: bringIn(current.plasterMixes, backup.plasterMixes),
     moulds: bringIn(current.moulds, backup.moulds),
+    glazes: bringIn(current.glazes, backup.glazes),
+    materials: bringIn(current.materials, backup.materials),
     deleted: [...deleted.values()],
   };
 }
@@ -103,6 +110,19 @@ export function isMould(v: unknown): v is SavedMould {
     && (v.model === undefined || isPieceModel(v.model));
 }
 
+const isIngredient = (v: unknown) => isObject(v) && typeof v.name === 'string' && positive(v.amount);
+
+export function isGlaze(v: unknown): v is SavedGlaze {
+  return isNamed(v) && typeof v.firing === 'string' && typeof v.notes === 'string'
+    && Array.isArray(v.base) && v.base.length > 0 && v.base.every(isIngredient)
+    && Array.isArray(v.extras) && v.extras.every(isIngredient);
+}
+
+export function isMaterial(v: unknown): v is SavedMaterial {
+  return isNamed(v) && isObject(v.analysis) && Object.entries(v.analysis).every(([oxide, percent]) => isOxide(oxide) && positive(percent))
+    && analysisTotal(v.analysis) > 0 && analysisTotal(v.analysis) < 101;
+}
+
 /** Ids of every 3D model the saved moulds use. */
 export const modelIdsIn = (data: CeramicsData) => new Set(data.moulds.flatMap(m => (m.model ? [m.model.id] : [])));
 
@@ -118,10 +138,14 @@ export function parseData(json: string): CeramicsData {
     throw new Error('That file is not a Ceramics backup.');
   }
   if (value.schemaVersion !== 1) throw new Error('That backup was made by a different version of the app.');
-  // Data saved before syncing was added has no list of deletions.
+  // Data saved before syncing was added has no list of deletions, and data saved before glazes were added has none of those or their materials.
   const deleted: unknown = value.deleted ?? [];
-  if (!value.plasterMixes.every(isMix) || !value.moulds.every(isMould) || !Array.isArray(deleted) || !deleted.every(isSavedRecord)) {
+  const glazes: unknown = value.glazes ?? [];
+  const materials: unknown = value.materials ?? [];
+  if (!value.plasterMixes.every(isMix) || !value.moulds.every(isMould) || !Array.isArray(glazes) || !glazes.every(isGlaze)
+    || !Array.isArray(materials) || !materials.every(isMaterial)
+    || !Array.isArray(deleted) || !deleted.every(isSavedRecord)) {
     throw new Error('Some records in that backup are damaged, so nothing was imported.');
   }
-  return { schemaVersion: 1, plasterMixes: value.plasterMixes, moulds: value.moulds, deleted };
+  return { schemaVersion: 1, plasterMixes: value.plasterMixes, moulds: value.moulds, glazes, materials, deleted };
 }

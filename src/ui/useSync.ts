@@ -26,7 +26,7 @@ async function uploadAll(uid: string, records: OnlineRecord[], modelsInUse: Set<
     if (packed) await cloud.uploadModel(uid, model.id, packed);
     await cloud.upload(uid, [r]);
   }
-  if (records.some(r => r.kind !== 'plasterMix')) await cloud.cleanUpModels(uid, modelsInUse);
+  if (records.some(r => r.kind === 'mould' || r.kind === 'deleted')) await cloud.cleanUpModels(uid, modelsInUse);
 }
 
 export function useSync(data: CeramicsData, update: UpdateData) {

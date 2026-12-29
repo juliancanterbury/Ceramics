@@ -43,7 +43,7 @@ export function SyncPanel({ sync }: { sync: Sync }) {
           {sync.error && <button type="button" onClick={sync.retry}>Try again</button>}
           <button type="button" disabled={busy} onClick={() => void run(async cloud => {
             await cloud.signOut();
-            return 'Signed out. Your moulds and mixes are still on this device.';
+            return 'Signed out. Your moulds, mixes and glazes are still on this device.';
           })}>Sign out</button>
           <span className="hint">Signed in as {sync.user.email}</span>
         </div>
@@ -55,7 +55,7 @@ export function SyncPanel({ sync }: { sync: Sync }) {
   return (
     <section>
       <h2>Sync</h2>
-      <p className="hint">Sign in on each device to see the same moulds and mixes everywhere.</p>
+      <p className="hint">Sign in on each device to see the same moulds, mixes and glazes everywhere.</p>
       {sync.error && <p className="message error" role="alert">{sync.error}</p>}
       <form className="save-row" onSubmit={e => {
         e.preventDefault();

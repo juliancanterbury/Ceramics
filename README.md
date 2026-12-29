@@ -1,6 +1,6 @@
 # Ceramics Calculator
 
-Studio quantities, starting with plaster for moulds. It is a website that installs to the home screen on phone, iPad and desktop, and works offline after the first visit.
+Studio quantities: plaster for moulds, and glaze batches. It is a website that installs to the home screen on phone, iPad and desktop, and works offline after the first visit.
 
 ## Run it
 
@@ -28,7 +28,7 @@ After that, every push to `main` tests and publishes the site. Published sites a
 | `src/model` | Reads STEP and STL files in a background worker, and stores 3D models on the device. |
 | `src/ui` | React screens. `mouldScene.ts` draws the 3D view. |
 
-To add a calculator such as slip or glaze: put its maths and tests in `src/core`, its records in `src/data/types.ts` (with a check in `records.ts` and a line in each function in `sync.ts`), and its screen in `src/ui`. Changing the saved format of existing data means raising `schemaVersion` and converting old data in `parseData`.
+To add a calculator such as slip: put its maths and tests in `src/core`, its records in `src/data/types.ts` (with a check in `records.ts` and a line in each function in `sync.ts`), and its screen in `src/ui`. Changing the saved format of existing data means raising `schemaVersion` and converting old data in `parseData`.
 
 ## Syncing
 
@@ -57,6 +57,14 @@ Moulds and mixes are always saved on the device first, so the app works offline 
 - **STEP reader:** [occt-import-js](https://github.com/kovacsv/occt-import-js) (LGPL-2.1), 7.6 MB, fetched the first time a STEP file is opened.
 
 "Mould once dried out" is the plaster in the mould plus the water that sets with it for good, about 19% more.
+
+## Glazes
+
+- **Batch size** is the dry weight of the base recipe, which is scaled to fill it whatever its amounts add up to. Anything added on top, such as a colourant, is a percentage of the base and makes the total heavier. Glazy works the same way.
+- **Pasting:** `data/pasteRecipe.ts` reads text copied from a [Glazy](https://glazy.org) recipe page, or a plain list. The app never contacts Glazy itself.
+- **Materials:** a pasted recipe page also shows what each ingredient adds, and `data/pasteAnalysis.ts` works back from that to what each material is made of. Saved materials are matched to ingredients by name, and are never overwritten by pasting. `core/umf.ts` has textbook formulas for common ones. Glazy's [data policy](https://help.glazy.org/about/data-use-policy) doesn't allow copying its materials in bulk, so none are built in.
+- **UMF:** moles of each oxide for one mole of fluxes, colourants included. Tests check it against two Glazy recipes.
+- **Likely look:** `core/firedLook.ts` holds rules of thumb for the surface, opacity and colour. It is a guess to help choose what to test.
 
 ## Plaster figures
 

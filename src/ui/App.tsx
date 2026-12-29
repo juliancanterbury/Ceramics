@@ -3,6 +3,7 @@ import { sharedIdIn } from '../data/share.ts';
 import type { SavedMould } from '../data/types.ts';
 import { useUpdateReady } from './appUpdate.ts';
 import { BackupPanel } from './BackupPanel.tsx';
+import { GlazeCalculator } from './GlazeCalculator.tsx';
 import { MixesPanel } from './MixesPanel.tsx';
 import { PlasterCalculator } from './PlasterCalculator.tsx';
 import { SharedPage } from './SharedPage.tsx';
@@ -13,11 +14,13 @@ import { useSync } from './useSync.ts';
 export function App() {
   const { data, update, problem } = useCeramicsData();
   const sync = useSync(data, update);
-  const [sharedId, setSharedId] = useState(() => sharedIdIn(location.hash));
+  const [hash, setHash] = useState(location.hash);
+  const sharedId = sharedIdIn(hash);
+  const onGlaze = hash === '#glaze';
   const [openFirst, setOpenFirst] = useState<SavedMould>();
 
   useEffect(() => {
-    const check = () => setSharedId(sharedIdIn(location.hash));
+    const check = () => setHash(location.hash);
     // Opening another link gives a hashchange, and going back and forth a popstate.
     window.addEventListener('hashchange', check);
     window.addEventListener('popstate', check);
@@ -30,7 +33,7 @@ export function App() {
   function leaveShared(saved?: SavedMould) {
     history.pushState(null, '', location.pathname);
     setOpenFirst(saved);
-    setSharedId(undefined);
+    setHash('');
     window.scrollTo({ top: 0 });
   }
 
@@ -49,11 +52,21 @@ export function App() {
   if (sharedId) return <main>{warning}<SharedPage id={sharedId} update={update} onLeave={leaveShared} /></main>;
   return (
     <main>
-      <h1>Plaster mould</h1>
+      <nav aria-label="Calculators">
+        <a href="#plaster" aria-current={onGlaze ? undefined : 'page'}>Plaster</a>
+        <a href="#glaze" aria-current={onGlaze ? 'page' : undefined}>Glaze</a>
+      </nav>
+      <h1>{onGlaze ? 'Glaze' : 'Plaster mould'}</h1>
       {warning}
-      <PlasterCalculator data={data} update={update} uid={sync.user?.uid} openFirst={openFirst} />
+      {/* Both stay on the page, so switching between them keeps what is typed. */}
+      <div className="page" hidden={onGlaze}>
+        <PlasterCalculator data={data} update={update} uid={sync.user?.uid} openFirst={openFirst} />
+        <MixesPanel data={data} update={update} />
+      </div>
+      <div className="page" hidden={!onGlaze}>
+        <GlazeCalculator data={data} update={update} />
+      </div>
       <SyncPanel sync={sync} />
-      <MixesPanel data={data} update={update} />
       <BackupPanel data={data} update={update} />
     </main>
   );

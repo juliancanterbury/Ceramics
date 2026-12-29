@@ -10,5 +10,5 @@ export const defaultPlasterMixes: [PlasterMix, PlasterMix] = [
 ];
 
 export function defaultData(): CeramicsData {
-  return { schemaVersion: 1, plasterMixes: structuredClone(defaultPlasterMixes), moulds: [], deleted: [] };
+  return { schemaVersion: 1, plasterMixes: structuredClone(defaultPlasterMixes), moulds: [], glazes: [], materials: [], deleted: [] };
 }

@@ -41,7 +41,7 @@ export function BackupPanel({ data, update }: { data: CeramicsData; update: Upda
   return (
     <details>
       <summary>Backup</summary>
-      <p className="hint">Export a file to keep a copy of your moulds, 3D models and mixes. Importing one adds to what's here, and brings back anything deleted since.</p>
+      <p className="hint">Export a file to keep a copy of your moulds, 3D models, mixes and glazes. Importing one adds to what's here, and brings back anything deleted since.</p>
       <div className="buttons">
         <button type="button" onClick={() => void exportFile()}>Export backup</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Import backup</button>

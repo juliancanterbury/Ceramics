@@ -3,12 +3,16 @@ import { defaultData } from './defaults.ts';
 import { deleteRecord, importData, newId, parseData, sorted, stamp } from './records.ts';
 import { loadData, saveData, STORAGE_KEY } from './storage.ts';
 import { readOnlineRecord, reconcile, type OnlineRecord } from './sync.ts';
-import type { CeramicsData, SavedMould } from './types.ts';
+import type { CeramicsData, SavedGlaze, SavedMaterial, SavedMould } from './types.ts';
 
 const mould: SavedMould = stamp({
   name: 'Mug', shape: { kind: 'cylinder' as const, diameter: 12, height: 14 }, unit: 'cm' as const,
   modelCm3: 400, wastePercent: 10, mixId: 'plaster-1-1.3',
 });
+const glaze: SavedGlaze = stamp({
+  name: 'White', firing: 'Cone 6', notes: '', base: [{ name: 'Silica', amount: 60 }, { name: 'Frit', amount: 40 }], extras: [{ name: 'Tin', amount: 3 }],
+});
+const material: SavedMaterial = stamp({ name: 'Frit', analysis: { SiO2: 50, B2O3: 20, CaO: 30 } });
 const withMould: CeramicsData = { ...defaultData(), moulds: [mould] };
 
 function fakeStore(initial: Record<string, string> = {}) {
@@ -17,7 +21,10 @@ function fakeStore(initial: Record<string, string> = {}) {
 }
 
 describe('backup files', () => {
-  it('round-trips', () => expect(parseData(JSON.stringify(withMould))).toEqual(withMould));
+  it('round-trips', () => {
+    const both = { ...withMould, glazes: [glaze], materials: [material] };
+    expect(parseData(JSON.stringify(both))).toEqual(both);
+  });
 
   it.each([
     ['not json', 'nope'],
@@ -25,6 +32,8 @@ describe('backup files', () => {
     ['newer version', JSON.stringify({ ...withMould, schemaVersion: 2 })],
     ['bad number', JSON.stringify({ ...withMould, moulds: [{ ...mould, modelCm3: '400' }] })],
     ['bad 3D model', JSON.stringify({ ...withMould, moulds: [{ ...mould, model: { id: 'a/b' } }] })],
+    ['bad glaze', JSON.stringify({ ...withMould, glazes: [{ ...glaze, base: [{ name: 'Silica', amount: -1 }] }] })],
+    ['bad material', JSON.stringify({ ...withMould, materials: [{ ...material, analysis: { Gold: 5 } }] })],
     ['bad shape', JSON.stringify({ ...withMould, moulds: [{ ...mould, shape: { kind: 'box', height: 1 } }] })],
   ])('rejects %s', (_name, json) => expect(() => parseData(json)).toThrow());
 });
@@ -32,7 +41,7 @@ describe('backup files', () => {
 const FUTURE = '2999-01-01T00:00:00.000Z';
 
 describe('records', () => {
-  it('reads data saved before deletions were tracked', () => {
+  it('reads data saved before deletions and glazes were kept', () => {
     const old = { schemaVersion: 1, plasterMixes: withMould.plasterMixes, moulds: withMould.moulds };
     expect(parseData(JSON.stringify(old))).toEqual(withMould);
   });
@@ -97,6 +106,28 @@ describe('syncing two devices', () => {
     expect(sorted(ipad)).toEqual(sorted(desktop));
     expect(ipad.moulds).toHaveLength(2);
     expect(sync(ipad)).toBe(ipad);
+  });
+
+  it('copies a glaze, its changes and its deletion', () => {
+    const sync = pretendOnline();
+    let desktop = sync({ ...defaultData(), glazes: [glaze] });
+    let ipad = sync(defaultData());
+    expect(ipad.glazes).toEqual([glaze]);
+    const edited = stamp({ ...glaze, extras: [] }, glaze);
+    ipad = sync({ ...ipad, glazes: [edited] });
+    desktop = sync(desktop);
+    expect(desktop.glazes).toEqual([edited]);
+    sync(deleteRecord(desktop, edited));
+    expect(sync(ipad).glazes).toEqual([]);
+  });
+
+  it('copies a material and its deletion', () => {
+    const sync = pretendOnline();
+    const desktop = sync({ ...defaultData(), materials: [material] });
+    const ipad = sync(defaultData());
+    expect(ipad.materials).toEqual([material]);
+    sync(deleteRecord(desktop, material));
+    expect(sync(ipad).materials).toEqual([]);
   });
 
   it('keeps the newest edit, even when the older one syncs last', () => {
