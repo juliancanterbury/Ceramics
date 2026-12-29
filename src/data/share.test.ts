@@ -26,6 +26,13 @@ describe('a shared mould', () => {
     expect(readShared({ mould: shared.mould })).toBeUndefined();
     expect(readShared(undefined)).toBeUndefined();
   });
+  it('keeps the view it was shared with, unless that is damaged', () => {
+    const view = { shown: 'both', cut: 'side', through: 'mould', position: 70, angle: { from: [1, 0, 0.5], distance: 0.8, shift: [0, 0, 0] } };
+    expect(readShared({ ...shared, view })).toEqual({ ...shared, view });
+    for (const bad of [{ ...view, cut: 'up' }, { ...view, position: 101 }, { ...view, angle: { ...view.angle, from: [0, 0, 0] } }, 'x']) {
+      expect(readShared({ ...shared, view: bad })).toEqual(shared);
+    }
+  });
   it('is saved as a new mould that brings its mix along', () => {
     const { data, copy } = addCopy(empty, shared);
     expect(copy.id).not.toBe('abc123');

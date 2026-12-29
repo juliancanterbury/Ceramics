@@ -1,17 +1,20 @@
 import type { CeramicsData, PlasterMix, SavedMould } from './types.ts';
+import { isView, type SavedView } from './view.ts';
 import { isMix, isMould, stamp } from './records.ts';
 
 /** A copy of one mould that anyone with its link can see. It goes online under the mould's own id, which can't be guessed. */
 export interface SharedMould {
   mould: SavedMould;
   mix: PlasterMix;
+  /** How to open the 3D view. */
+  view?: SavedView;
 }
 
-/** Returns undefined for anything damaged. */
+/** Returns undefined for anything damaged. A damaged view is only left out, as the usual one will do. */
 export function readShared(value: unknown): SharedMould | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { mould, mix } = value as { mould?: unknown; mix?: unknown };
-  return isMould(mould) && isMix(mix) ? { mould, mix } : undefined;
+  const { mould, mix, view } = value as Record<string, unknown>;
+  return isMould(mould) && isMix(mix) ? { mould, mix, ...(isView(view) && { view }) } : undefined;
 }
 
 export const isSameShare = (a: SharedMould, b: SharedMould) =>

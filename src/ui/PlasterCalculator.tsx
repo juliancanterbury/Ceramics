@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { calculatePlasterMix, CalculationError, mouldAround, pieceFits, type LengthUnit, type MouldShape, type PlasterMixResult } from '../core/plaster.ts';
 import { deleteRecord, stamp, upsert } from '../data/records.ts';
 import type { CeramicsData, PieceModel, SavedMould } from '../data/types.ts';
@@ -6,7 +6,7 @@ import { keepPiece, pieceVolumeCm3 } from '../model/pieces.ts';
 import { Choice, NumberField } from './fields.tsx';
 import { parseNumber } from './format.ts';
 import { ModelPanel } from './ModelPanel.tsx';
-import { MouldView } from './MouldView.tsx';
+import { MouldView, type ReadView } from './MouldView.tsx';
 import { SharePanel } from './SharePanel.tsx';
 import type { UpdateData } from './useCeramicsData.ts';
 import { Weights } from './Weights.tsx';
@@ -79,6 +79,7 @@ export function PlasterCalculator({ data, update, uid, openFirst }: Props) {
   const mix = data.plasterMixes.find(m => m.id === form.mixId);
   const openMould = data.moulds.find(m => m.id === opened?.id);
 
+  const readView = useRef<ReadView>(null);
   const isEdited = !!opened && (name !== opened.name || JSON.stringify(form) !== JSON.stringify(formFrom(opened)));
   const savedMix = data.plasterMixes.find(m => m.id === openMould?.mixId);
 
@@ -197,7 +198,7 @@ export function PlasterCalculator({ data, update, uid, openFirst }: Props) {
         </section>
       </div>
 
-      {form.model && <MouldView model={form.model} shape={result && shapeFrom(form)} unit={form.unit} />}
+      {form.model && <MouldView ref={readView} model={form.model} shape={result && shapeFrom(form)} unit={form.unit} />}
 
       <section>
         <h2>Saved moulds</h2>
@@ -210,7 +211,7 @@ export function PlasterCalculator({ data, update, uid, openFirst }: Props) {
           {openMould && <button type="button" disabled={!result || !name.trim()} onClick={() => void save()}>Save as new</button>}
         </form>
         {saveError && <p className="message error" role="alert">{saveError}</p>}
-        {openMould && savedMix && <SharePanel key={openMould.id} current={{ mould: openMould, mix: savedMix }} uid={uid} hasUnsavedEdits={isEdited} />}
+        {openMould && savedMix && <SharePanel key={openMould.id} current={{ mould: openMould, mix: savedMix }} readView={() => readView.current?.()} uid={uid} hasUnsavedEdits={isEdited} />}
         {data.moulds.length === 0 ? <p className="hint">Name a mould and save it to use its sizes again.</p> : (
           <ul className="list">
             {data.moulds.map(m => (

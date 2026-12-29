@@ -2,13 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { place, plasterSurface, type Mesh, type MeshAnalysis, type Rotation } from '../core/mesh.ts';
+import type { CutDirection, CutThrough, Shown, ViewAngle } from '../data/view.ts';
 
 /** Sizes in mm. */
 export type SceneMould = { kind: 'box'; x: number; y: number; z: number } | { kind: 'cylinder'; radius: number; z: number };
-export type CutDirection = 'off' | 'front' | 'side' | 'level';
-export type Shown = 'both' | 'piece' | 'mould';
-/** What the section cut goes through, when both are shown. */
-export type CutThrough = 'both' | 'mould';
 export interface ScenePiece { mesh: Mesh; analysis: MeshAnalysis; rotation: Rotation; mmPerUnit: number; fillInside: boolean }
 
 export const COLOURS = { plaster: '#dfe3e8', piece: '#ebbd9b', inside: '#8fb4d9' };
@@ -32,9 +29,11 @@ export class MouldScene {
   private readonly watcher: ResizeObserver;
   private contents = new THREE.Group();
   private framed = '';
+  private size: number[] = [];
   private queued = 0;
 
-  constructor(private readonly holder: HTMLElement) {
+  /** `start` is the angle to open at, instead of the usual one. */
+  constructor(private readonly holder: HTMLElement, private readonly start?: ViewAngle) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -216,18 +215,46 @@ export class MouldScene {
     return material;
   }
 
+  /** The angle as it is now, or undefined if nothing has been shown yet. */
+  get angle(): ViewAngle | undefined {
+    if (this.framed === '') return undefined;
+    const { middle, radius, distance } = this.fit();
+    const from = this.camera.position.clone().sub(this.controls.target);
+    const round = (v: number) => Number(v.toFixed(4));
+    return {
+      distance: round(from.length() / distance),
+      from: from.normalize().toArray().map(round),
+      shift: this.controls.target.clone().sub(middle).divideScalar(radius).toArray().map(round),
+    };
+  }
+
+  /** The middle of what is shown, and how far back everything can be seen from. */
+  private fit() {
+    const radius = Math.hypot(...this.size) / 2;
+    const narrow = Math.min(this.camera.aspect, 1);
+    return {
+      middle: new THREE.Vector3(0, 0, this.size[2] / 2),
+      radius,
+      distance: radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) / narrow,
+    };
+  }
+
   /** Moves back far enough to see everything, but only when the size changes, so the view stays put while cutting. */
   private frame(size: [number, number, number]) {
     const key = size.map(Math.round).join();
     if (key === this.framed) return;
-    const radius = Math.hypot(...size) / 2;
+    // The picture may only just have appeared, so make sure its shape on the screen is known.
+    this.resize();
     const first = this.framed === '';
+    const start = first ? this.start : undefined;
     this.framed = key;
-    const from = first ? new THREE.Vector3(0.55, -1.25, 0.7) : this.camera.position.clone().sub(this.controls.target);
-    this.controls.target.set(0, 0, size[2] / 2);
-    const narrow = Math.min(this.camera.aspect, 1);
-    const distance = radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) / narrow;
-    this.camera.position.copy(this.controls.target).addScaledVector(from.normalize(), distance);
+    this.size = size;
+    const { middle, radius, distance } = this.fit();
+    const from = start ? new THREE.Vector3(...start.from)
+      : first ? new THREE.Vector3(0.55, -1.25, 0.7) : this.camera.position.clone().sub(this.controls.target);
+    this.controls.target.copy(middle);
+    if (start) this.controls.target.addScaledVector(new THREE.Vector3(...start.shift), radius);
+    this.camera.position.copy(this.controls.target).addScaledVector(from.normalize(), distance * (start?.distance ?? 1));
     this.camera.near = distance / 20;
     this.camera.far = distance * 5;
     this.camera.updateProjectionMatrix();

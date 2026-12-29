@@ -43,6 +43,7 @@ Moulds and mixes are always saved on the device first, so the app works offline 
 
 - **Share** on a saved mould puts a copy of it, its mix and its 3D model under `shares/{mould id}` in Firestore. The link is the site's address with `#share={mould id}`.
 - Anyone with the link can open it without signing in. Links can't be guessed or listed, and only the owner can change or remove one.
+- It opens with the 3D view set up as it was when shared: what is shown, the section cut, the angle and the zoom.
 - The copy stays as it was when shared, until **Update link** is pressed. **Stop sharing**, or deleting the mould, removes it.
 - This needs the `shares` part of `firestore.rules` to be published in the Firebase console.
 

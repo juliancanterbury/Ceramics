@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import type { MouldShape, LengthUnit } from '../core/plaster.ts';
 import { mmPerLength } from '../core/plaster.ts';
 import type { PieceModel } from '../data/types.ts';
+import type { CutDirection, CutThrough, SavedView, Shown } from '../data/view.ts';
 import { loadPiece } from '../model/pieces.ts';
 import { onModelAdded } from '../model/store.ts';
 import { Choice } from './fields.tsx';
-import type { CutDirection, CutThrough, MouldScene, SceneMould, ScenePiece, Shown } from './mouldScene.ts';
+import type { MouldScene, SceneMould, ScenePiece } from './mouldScene.ts';
 
 const inMm = (shape: MouldShape, unit: LengthUnit): SceneMould => {
   const mm = mmPerLength(unit);
@@ -16,24 +17,43 @@ const inMm = (shape: MouldShape, unit: LengthUnit): SceneMould => {
 
 const NOT_HERE = 'The 3D model isn\'t on this device yet. It will appear once it has synced. The weights are already right.';
 
-/** `waiting` is what to say until the model arrives. `shape` is left out while the mould box has no size, or is too small for the piece. */
-export function MouldView({ model, shape, unit, waiting = NOT_HERE }: { model: PieceModel; shape?: MouldShape; unit: LengthUnit; waiting?: string }) {
+/** Gives the view as it is set up now. */
+export type ReadView = () => SavedView;
+
+interface Props {
+  model: PieceModel;
+  /** Left out while the mould box has no size, or is too small for the piece. */
+  shape?: MouldShape;
+  unit: LengthUnit;
+  /** What to say until the model arrives. */
+  waiting?: string;
+  /** How to open, instead of the usual front cut. */
+  start?: SavedView;
+  ref?: Ref<ReadView>;
+}
+
+export function MouldView({ model, shape, unit, waiting = NOT_HERE, start, ref }: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<MouldScene>();
   const [piece, setPiece] = useState<ScenePiece>();
   const [message, setMessage] = useState<string>();
   const [arrived, setArrived] = useState(0);
-  const [shown, setShown] = useState<Shown>('both');
-  const [cut, setCut] = useState<CutDirection>('front');
-  const [through, setThrough] = useState<CutThrough>('both');
-  const [position, setPosition] = useState(50);
+  const [shown, setShown] = useState<Shown>(start?.shown ?? 'both');
+  const [cut, setCut] = useState<CutDirection>(start?.cut ?? 'front');
+  const [through, setThrough] = useState<CutThrough>(start?.through ?? 'both');
+  const [position, setPosition] = useState(start?.position ?? 50);
+
+  useImperativeHandle(ref, () => () => {
+    const angle = scene?.angle;
+    return { shown, cut, through, position, ...(angle && { angle }) };
+  }, [scene, shown, cut, through, position]);
 
   useEffect(() => {
     let ended = false;
     let made: MouldScene | undefined;
     import('./mouldScene.ts').then(({ MouldScene }) => {
       if (ended || !holder.current) return;
-      made = new MouldScene(holder.current);
+      made = new MouldScene(holder.current, start?.angle);
       setScene(made);
     }).catch(() => { if (!ended) setMessage('This browser could not start the 3D view. The weights are not affected.'); });
     return () => { ended = true; made?.dispose(); setScene(undefined); };

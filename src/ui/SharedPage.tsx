@@ -75,7 +75,7 @@ export function SharedPage({ id, update, onLeave }: { id: string; update: Update
         </div>
       ) : !shared || !s ? <p role="status">Opening the mould…</p> : (
         <>
-          {shared.mould.model && <MouldView model={shared.mould.model} shape={s} unit={shared.mould.unit} waiting="Loading the 3D view…" />}
+          {shared.mould.model && <MouldView model={shared.mould.model} shape={s} unit={shared.mould.unit} start={shared.view} waiting="Loading the 3D view…" />}
           <section className="result" aria-label="Weigh out">
             <h2>Weigh out</h2>
             {result ? <Weights result={result} /> : <p className="error-text">The weights for this mould could not be worked out.</p>}

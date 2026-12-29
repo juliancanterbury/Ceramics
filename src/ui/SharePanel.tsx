@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isSameShare, shareLink, type SharedMould } from '../data/share.ts';
+import type { SavedView } from '../data/view.ts';
 import { getModel } from '../model/store.ts';
 
 const loadCloud = () => import('../data/cloud.ts');
@@ -7,12 +8,14 @@ const loadCloud = () => import('../data/cloud.ts');
 interface Props {
   /** The open mould as last saved, with its mix. */
   current: SharedMould;
+  /** How the 3D view is set up now, which is how the link will open. */
+  readView: () => SavedView | undefined;
   uid?: string;
   hasUnsavedEdits: boolean;
 }
 
 /** Give it the mould's id as its key. */
-export function SharePanel({ current, uid, hasUnsavedEdits }: Props) {
+export function SharePanel({ current, readView, uid, hasUnsavedEdits }: Props) {
   /** What the link shows now, if there is one. */
   const [online, setOnline] = useState<SharedMould>();
   const [busy, setBusy] = useState<string>();
@@ -57,8 +60,11 @@ export function SharePanel({ current, uid, hasUnsavedEdits }: Props) {
       setNote({ text: 'The 3D model hasn\'t reached this device yet. Try again once it shows above.', error: true });
       return;
     }
-    await cloud.shareMould(uid!, current, packed);
-    setOnline(current);
+    const view = mould.model && readView();
+    const shared = { ...current, ...(view && { view }) };
+    await cloud.shareMould(uid!, shared, packed);
+    setOnline(shared);
+    if (online) setNote({ text: 'Link updated.' });
     if ('share' in navigator) void send();
   });
 
@@ -83,8 +89,8 @@ export function SharePanel({ current, uid, hasUnsavedEdits }: Props) {
                 : 'The link still shows this mould as it was before your last changes.'}
           </p>
           <div className="buttons">
-            {!upToDate && (
-              <button type="button" className="primary" disabled={!!busy || hasUnsavedEdits} onClick={() => void upload()}>{online ? 'Update link' : 'Share'}</button>
+            {(!upToDate || mould.model) && (
+              <button type="button" className={upToDate ? undefined : 'primary'} disabled={!!busy || hasUnsavedEdits} onClick={() => void upload()}>{online ? 'Update link' : 'Share'}</button>
             )}
             {online && 'share' in navigator && (
               <button type="button" className={upToDate ? 'primary' : undefined} disabled={!!busy} onClick={() => void send()}>Send link</button>
@@ -101,7 +107,11 @@ export function SharePanel({ current, uid, hasUnsavedEdits }: Props) {
               }}>Stop sharing</button>
             )}
           </div>
-          {hasUnsavedEdits && !upToDate && <p className="hint">Save your changes first.</p>}
+          {mould.model && (
+            <p className="hint">{online ? 'It opens with the 3D view as it was when you last shared. To show it another way, set up the view, then tap Update link.'
+              : 'It opens with the 3D view just as you have it now.'}</p>
+          )}
+          {hasUnsavedEdits && <p className="hint">Save your changes first.</p>}
         </>
       )}
       {busy && <p role="status">{busy}</p>}
