@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { sharedIdIn } from '../data/share.ts';
 import type { SavedMould } from '../data/types.ts';
+import { useUpdateReady } from './appUpdate.ts';
 import { BackupPanel } from './BackupPanel.tsx';
 import { MixesPanel } from './MixesPanel.tsx';
 import { PlasterCalculator } from './PlasterCalculator.tsx';
@@ -33,7 +34,18 @@ export function App() {
     window.scrollTo({ top: 0 });
   }
 
-  const warning = problem && <p className="message error" role="alert">{problem}</p>;
+  const updateReady = useUpdateReady();
+  const warning = (
+    <>
+      {problem && <p className="message error" role="alert">{problem}</p>}
+      {updateReady && (
+        <div className="message buttons" role="status">
+          <span>A new version is ready. Save your work, then update.</span>
+          <button type="button" onClick={() => location.reload()}>Update now</button>
+        </div>
+      )}
+    </>
+  );
   if (sharedId) return <main>{warning}<SharedPage id={sharedId} update={update} onLeave={leaveShared} /></main>;
   return (
     <main>
