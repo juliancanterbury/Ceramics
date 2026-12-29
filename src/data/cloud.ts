@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut as firebaseSignOut } from 'firebase/auth';
 import { Bytes, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { readShared, type SharedMould } from './share.ts';
 import { readOnlineRecord, type OnlineRecord } from './sync.ts';
 
 // This is the only file that talks to Firebase. It is loaded separately, so the calculator never waits for it.
@@ -105,9 +106,59 @@ export async function cleanUpModels(uid: string, used: Set<string>): Promise<voi
   }
 }
 
+// Moulds shared by link: a copy anyone can read, in `shares/{mould id}`, with its 3D model in parts below it. Every document
+// names its owner, which is what the rules check. The copy itself is written last, once its model is in place.
+const shareEntry = (id: string) => doc(db, 'shares', id);
+const sharePart = (id: string, modelId: string, n: number) => doc(db, 'shares', id, 'parts', `${modelId}-${n}`);
+
+export const findShared = async (id: string): Promise<SharedMould | undefined> => readShared((await getDocFromServer(shareEntry(id))).data());
+
+export async function downloadShared(id: string, modelId: string): Promise<Uint8Array<ArrayBuffer>> {
+  const count: unknown = (await getDocFromServer(shareEntry(id))).data()?.parts;
+  const documents = await Promise.all(Array.from({ length: Number(count) }, (_, n) => getDocFromServer(sharePart(id, modelId, n))));
+  const parts = documents.map(d => {
+    const bytes: unknown = d.data()?.bytes;
+    if (!(bytes instanceof Bytes)) throw new Error('Part of the 3D model is missing.');
+    return new Uint8Array(bytes.toUint8Array());
+  });
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+const deleteShareParts = async (id: string, modelId: string | undefined, parts: number) => {
+  for (let n = 0; modelId && n < parts; n++) await deleteDoc(sharePart(id, modelId, n));
+};
+
+/** Makes the link, or brings it up to date. */
+export async function shareMould(uid: string, shared: SharedMould, packed?: Uint8Array): Promise<void> {
+  const { id, model } = shared.mould;
+  const before = (await getDocFromServer(shareEntry(id))).data();
+  const parts = packed ? Math.ceil(packed.length / PART_BYTES) : 0;
+  const sameModel = before !== undefined && before.mould.model?.id === model?.id;
+  for (let n = 0; model && packed && !sameModel && n < parts; n++) {
+    await setDoc(sharePart(id, model.id, n), { owner: uid, bytes: Bytes.fromUint8Array(packed.slice(n * PART_BYTES, (n + 1) * PART_BYTES)) });
+  }
+  await setDoc(shareEntry(id), { ...shared, owner: uid, parts, sharedAt: Date.now() });
+  if (before && !sameModel) await deleteShareParts(id, before.mould.model?.id, before.parts);
+}
+
+/** Does nothing if the mould isn't shared. */
+export async function stopSharing(uid: string, id: string): Promise<void> {
+  const before = (await getDocFromServer(shareEntry(id))).data();
+  if (before?.owner !== uid) return;
+  // The model first: if this is interrupted the copy is still there to try again from.
+  await deleteShareParts(id, before.mould.model?.id, before.parts);
+  await deleteDoc(shareEntry(id));
+}
+
 const codeOf = (error: unknown) => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '');
 
 export const isConnectionError = (error: unknown) => codeOf(error) === 'unavailable';
+
+export const isRefused = (error: unknown) => codeOf(error) === 'permission-denied';
+
+export const explainShareError = (error: unknown) =>
+  (isRefused(error) ? 'Sharing isn\'t switched on in Firebase yet. The new rules need to be published there first.'
+    : isConnectionError(error) ? 'No connection. Try again when you\'re online.' : explainError(error));
 
 export function explainError(error: unknown): string {
   const code = codeOf(error);

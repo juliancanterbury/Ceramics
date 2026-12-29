@@ -14,8 +14,10 @@ const inMm = (shape: MouldShape, unit: LengthUnit): SceneMould => {
     : { kind: 'cylinder', radius: (shape.diameter / 2) * mm, z: shape.height * mm };
 };
 
-/** `shape` is left out while the mould box has no size, or is too small for the piece. */
-export function MouldView({ model, shape, unit }: { model: PieceModel; shape?: MouldShape; unit: LengthUnit }) {
+const NOT_HERE = 'The 3D model isn\'t on this device yet. It will appear once it has synced. The weights are already right.';
+
+/** `waiting` is what to say until the model arrives. `shape` is left out while the mould box has no size, or is too small for the piece. */
+export function MouldView({ model, shape, unit, waiting = NOT_HERE }: { model: PieceModel; shape?: MouldShape; unit: LengthUnit; waiting?: string }) {
   const holder = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<MouldScene>();
   const [piece, setPiece] = useState<ScenePiece>();
@@ -47,7 +49,7 @@ export function MouldView({ model, shape, unit }: { model: PieceModel; shape?: M
     loadPiece(id, rotation).then(loaded => {
       if (ended) return;
       setPiece(loaded && { ...loaded, rotation, mmPerUnit, fillInside });
-      setMessage(loaded ? undefined : 'The 3D model isn\'t on this device yet. It will appear once it has synced. The weights are already right.');
+      setMessage(loaded ? undefined : waiting);
     }, (e: Error) => { if (!ended) setMessage(e.message); });
     return () => { ended = true; };
   }, [id, turned, mmPerUnit, fillInside, arrived]);

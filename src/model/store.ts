@@ -31,11 +31,13 @@ export function onModelAdded(listener: (id: string) => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+export const announceModel = (id: string) => listeners.forEach(l => l(id));
+
 export const getModel = (id: string): Promise<Uint8Array<ArrayBuffer> | undefined> => run('readonly', s => s.get(id));
 
 export async function putModel(id: string, packed: Uint8Array<ArrayBuffer>): Promise<void> {
   await run('readwrite', s => s.put(packed, id));
-  listeners.forEach(l => l(id));
+  announceModel(id);
 }
 
 export const modelIds = async (): Promise<string[]> => (await run('readonly', s => s.getAllKeys())).map(String);

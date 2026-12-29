@@ -94,7 +94,7 @@ details > * + * { margin-top: 1rem; }
 
 @media (min-width: 48rem) {
   .calculator { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2rem; align-items: start; }
-  .result { position: sticky; top: 1rem; }
+  .calculator .result { position: sticky; top: 1rem; }
 }
 
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }

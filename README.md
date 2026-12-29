@@ -39,6 +39,13 @@ Moulds and mixes are always saved on the device first, so the app works offline 
 - The Firebase values in `cloud.ts` are meant to be public. The rules in `firestore.rules` keep each person's data private to their sign-in. That file is a copy: to change the live rules, publish them in the Firebase console under Firestore > Rules.
 - Accounts are added in the Firebase console under Authentication > Users. Sign-up should be turned off there, under Settings > User actions.
 
+## Sharing a mould by link
+
+- **Share** on a saved mould puts a copy of it, its mix and its 3D model under `shares/{mould id}` in Firestore. The link is the site's address with `#share={mould id}`.
+- Anyone with the link can open it without signing in. Links can't be guessed or listed, and only the owner can change or remove one.
+- The copy stays as it was when shared, until **Update link** is pressed. **Stop sharing**, or deleting the mould, removes it.
+- This needs the `shares` part of `firestore.rules` to be published in the Firebase console.
+
 ## 3D models
 
 - **Volume:** `core/mesh.ts` measures a piece by pouring water over it on a grid of small cells. Whatever holds water, such as the inside of a cup, is added to the piece. A handle's hole and the hollow under a foot are not, because plaster fills them. Tests check the result to within about 1% on known shapes.

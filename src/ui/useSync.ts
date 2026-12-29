@@ -12,6 +12,11 @@ const loadCloud = () => import('../data/cloud.ts');
 async function uploadAll(uid: string, records: OnlineRecord[], modelsInUse: Set<string>) {
   const cloud = await loadCloud();
   const modelOf = (r: OnlineRecord) => (r.kind === 'mould' ? r.record.model : undefined);
+  for (const r of records) {
+    // A deleted mould takes its link with it. This comes first, so if it is interrupted it is tried again.
+    // Until the rules for sharing are published this is refused, and then there are no links.
+    if (r.kind === 'deleted') await cloud.stopSharing(uid, r.record.id).catch(e => { if (!cloud.isRefused(e)) throw e; });
+  }
   const plain = records.filter(r => !modelOf(r));
   if (plain.length > 0) await cloud.upload(uid, plain);
   for (const r of records) {

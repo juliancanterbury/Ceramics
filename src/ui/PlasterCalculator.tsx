@@ -4,10 +4,12 @@ import { deleteRecord, stamp, upsert } from '../data/records.ts';
 import type { CeramicsData, PieceModel, SavedMould } from '../data/types.ts';
 import { keepPiece, pieceVolumeCm3 } from '../model/pieces.ts';
 import { Choice, NumberField } from './fields.tsx';
-import { cm3, kilos, parseNumber } from './format.ts';
+import { parseNumber } from './format.ts';
 import { ModelPanel } from './ModelPanel.tsx';
 import { MouldView } from './MouldView.tsx';
+import { SharePanel } from './SharePanel.tsx';
 import type { UpdateData } from './useCeramicsData.ts';
+import { Weights } from './Weights.tsx';
 
 /** What is typed in the form, as text so half-typed numbers are left alone. */
 interface Form {
@@ -55,11 +57,20 @@ function formFrom(mould: SavedMould): Form {
   };
 }
 
-export function PlasterCalculator({ data, update }: { data: CeramicsData; update: UpdateData }) {
-  const [form, setForm] = useState<Form>(() => ({ ...EMPTY, mixId: data.plasterMixes[0]?.id ?? '' }));
-  const [name, setName] = useState('');
+interface Props {
+  data: CeramicsData;
+  update: UpdateData;
+  /** Who is signed in. */
+  uid?: string;
+  /** A saved mould to start with. */
+  openFirst?: SavedMould;
+}
+
+export function PlasterCalculator({ data, update, uid, openFirst }: Props) {
+  const [form, setForm] = useState<Form>(() => (openFirst ? formFrom(openFirst) : { ...EMPTY, mixId: data.plasterMixes[0]?.id ?? '' }));
+  const [name, setName] = useState(openFirst?.name ?? '');
   /** The saved mould in the form, as it was when opened. */
-  const [opened, setOpened] = useState<SavedMould>();
+  const [opened, setOpened] = useState(openFirst);
   /** Goes up each time a saved mould is opened. */
   const [visit, setVisit] = useState(0);
   const [saveError, setSaveError] = useState<string>();
@@ -68,10 +79,13 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
   const mix = data.plasterMixes.find(m => m.id === form.mixId);
   const openMould = data.moulds.find(m => m.id === opened?.id);
 
+  const isEdited = !!opened && (name !== opened.name || JSON.stringify(form) !== JSON.stringify(formFrom(opened)));
+  const savedMix = data.plasterMixes.find(m => m.id === openMould?.mixId);
+
   // When another device changes the open mould, show the change, unless there are unsaved edits here.
   useEffect(() => {
     if (!openMould || !opened || openMould.modifiedAt === opened.modifiedAt) return;
-    if (name === opened.name && JSON.stringify(form) === JSON.stringify(formFrom(opened))) show(openMould);
+    if (!isEdited) show(openMould);
   }, [openMould]);
 
   const sizes = form.kind === 'box' ? [form.length, form.width, form.height] : [form.diameter, form.height];
@@ -179,21 +193,7 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
 
         <section className="result" aria-label="Weigh out" aria-live="polite">
           <h2>Weigh out</h2>
-          {result ? (
-            <>
-              <dl className="weights">
-                <div><dt>Water</dt><dd>{kilos(result.waterG)} <small>L</small></dd></div>
-                <div><dt>Dry plaster</dt><dd>{kilos(result.plasterG)} <small>kg</small></dd></div>
-              </dl>
-              <dl className="breakdown">
-                <div><dt>Total weight</dt><dd>{kilos(result.totalG)} kg</dd></div>
-                <div><dt>Mould once dried out</dt><dd>about {kilos(result.driedMouldG)} kg</dd></div>
-                <div><dt>Mould box</dt><dd>{cm3(result.mouldCm3)}</dd></div>
-                <div><dt>Plaster to fill it</dt><dd>{cm3(result.plasterCm3)}</dd></div>
-                <div><dt>With waste</dt><dd>{cm3(result.plasterWithWasteCm3)}</dd></div>
-              </dl>
-            </>
-          ) : <p className={isError ? 'error-text' : undefined}>{message}</p>}
+          {result ? <Weights result={result} /> : <p className={isError ? 'error-text' : undefined}>{message}</p>}
         </section>
       </div>
 
@@ -210,6 +210,7 @@ export function PlasterCalculator({ data, update }: { data: CeramicsData; update
           {openMould && <button type="button" disabled={!result || !name.trim()} onClick={() => void save()}>Save as new</button>}
         </form>
         {saveError && <p className="message error" role="alert">{saveError}</p>}
+        {openMould && savedMix && <SharePanel key={openMould.id} current={{ mould: openMould, mix: savedMix }} uid={uid} hasUnsavedEdits={isEdited} />}
         {data.moulds.length === 0 ? <p className="hint">Name a mould and save it to use its sizes again.</p> : (
           <ul className="list">
             {data.moulds.map(m => (

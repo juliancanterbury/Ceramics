@@ -2,7 +2,7 @@ import type { Mesh, MeshAnalysis, Rotation } from '../core/mesh.ts';
 import { newId } from '../data/records.ts';
 import type { PieceModel } from '../data/types.ts';
 import { analyseModel, readModelFile, unpackModel } from './client.ts';
-import { getModel, putModel } from './store.ts';
+import { announceModel, getModel, putModel } from './store.ts';
 
 /** The last few models used, so turning or reopening one is quick. */
 const meshes = new Map<string, Promise<Mesh>>();
@@ -23,6 +23,12 @@ function remember<T>(cache: Map<string, Promise<T>>, key: string, make: () => Pr
 
 /** Read from a file but not saved with a mould yet. */
 const unsaved = new Map<string, Uint8Array<ArrayBuffer>>();
+
+/** Makes a model from someone else's link usable without storing it. */
+export function holdPiece(id: string, packed: Uint8Array<ArrayBuffer>) {
+  unsaved.set(id, packed);
+  announceModel(id);
+}
 
 export const isStl = (fileName: string) => /\.stl$/i.test(fileName);
 
