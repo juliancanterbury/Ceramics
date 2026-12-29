@@ -25,7 +25,8 @@ After that, every push to `main` tests and publishes the site. Published sites a
 | --- | --- |
 | `src/core` | The maths. No interface or storage code, so it can be reused elsewhere. |
 | `src/data` | Record types, starting values, backup files and storage. `storage.ts` is the only file that saves on the device, and `cloud.ts` the only one that talks to Firebase. |
-| `src/ui` | React screens. |
+| `src/model` | Reads STEP and STL files in a background worker, and stores 3D models on the device. |
+| `src/ui` | React screens. `mouldScene.ts` draws the 3D view. |
 
 To add a calculator such as slip or glaze: put its maths and tests in `src/core`, its records in `src/data/types.ts` (with a check in `records.ts` and a line in each function in `sync.ts`), and its screen in `src/ui`. Changing the saved format of existing data means raising `schemaVersion` and converting old data in `parseData`.
 
@@ -37,6 +38,17 @@ Moulds and mixes are always saved on the device first, so the app works offline 
 - After time offline, the device compares its data with what is online and exchanges whatever is newer.
 - The Firebase values in `cloud.ts` are meant to be public. The rules in `firestore.rules` keep each person's data private to their sign-in. That file is a copy: to change the live rules, publish them in the Firebase console under Firestore > Rules.
 - Accounts are added in the Firebase console under Authentication > Users. Sign-up should be turned off there, under Settings > User actions.
+
+## 3D models
+
+- **Volume:** `core/mesh.ts` measures a piece by pouring water over it on a grid of small cells. Whatever holds water, such as the inside of a cup, is added to the piece. A handle's hole and the hollow under a foot are not, because plaster fills them. Tests check the result to within about 1% on known shapes.
+- **Rims with a dip:** water only rises to the lowest point of the rim, so a jug counts as full at its lip.
+- **Whole mould:** the figures are for one block of plaster around the whole piece, with the opening level with the top.
+- **What is kept:** the shape, as a compressed triangle mesh, in the browser's IndexedDB. The original STEP or STL file is not kept.
+- **Sync:** models are split into parts under `users/{uid}/modelParts` in Firestore. Ones no mould uses are removed after a day, the next time something syncs.
+- **STEP reader:** [occt-import-js](https://github.com/kovacsv/occt-import-js) (LGPL-2.1), 7.6 MB, fetched the first time a STEP file is opened.
+
+"Mould once dried out" is the plaster in the mould plus the water that sets with it for good, about 19% more.
 
 ## Plaster figures
 

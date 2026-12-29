@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPlasterMixes } from '../data/defaults.ts';
-import { calculatePlasterMix, mouldVolumeCm3, weighOut } from './plaster.ts';
+import { calculatePlasterMix, driedWeightG, mouldAround, mouldVolumeCm3, pieceFits, weighOut } from './plaster.ts';
 
 // The printed "Clay & Ceramics Dept - Mouldmaking" sheet, page 2.
 // Columns: volume cm³, water kg, plaster kg at 1:1.3, plaster kg at 1:1.4.
@@ -49,6 +49,30 @@ describe('mould volume', () => {
 
   it('handles a cylinder', () => {
     expect(mouldVolumeCm3({ kind: 'cylinder', diameter: 10, height: 10 }, 'cm')).toBeCloseTo(785.4, 1);
+  });
+});
+
+describe('fitting a mould around a piece', () => {
+  it('leaves the thickness on the sides and underneath, but not on top', () => {
+    expect(mouldAround('box', 'cm', [80, 65.2, 90], 41, 3)).toEqual({ kind: 'box', length: 14, width: 12.6, height: 12 });
+    expect(mouldAround('cylinder', 'mm', [80, 80, 90], 40, 30)).toEqual({ kind: 'cylinder', diameter: 140, height: 120 });
+  });
+
+  it('always fits what it was made for, and nothing much bigger', () => {
+    for (const unit of ['mm', 'cm', 'in'] as const) {
+      for (const kind of ['box', 'cylinder'] as const) {
+        const tight = mouldAround(kind, unit, [80.3, 65.7, 91.1], 44.4, 0);
+        expect(pieceFits(tight, unit, [80.3, 65.7, 91.1], 44.4)).toBe(true);
+        expect(pieceFits(tight, unit, [80.3, 65.7, 94], 44.4)).toBe(false);
+        expect(pieceFits(tight, unit, [84, 65.7, 91.1], 47)).toBe(false);
+      }
+    }
+  });
+});
+
+describe('dried weight', () => {
+  it('keeps the water that sets, about a fifth of the plaster again', () => {
+    expect(driedWeightG(1480, mix13)).toBeCloseTo(1300 * 1.186, 0);
   });
 });
 

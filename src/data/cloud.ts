@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut as firebaseSignOut } from 'firebase/auth';
-import { collection, doc, getFirestore, onSnapshot, writeBatch } from 'firebase/firestore';
+import { Bytes, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { readOnlineRecord, type OnlineRecord } from './sync.ts';
 
 // This is the only file that talks to Firebase. It is loaded separately, so the calculator never waits for it.
@@ -65,8 +65,52 @@ export async function upload(uid: string, records: OnlineRecord[]): Promise<void
   }
 }
 
+// 3D models. A document can hold 1 MiB, so a model is split into parts. Its entry in `models` is written last, so once that
+// is there the whole model is.
+const PART_BYTES = 900_000;
+const modelEntry = (uid: string, id: string) => doc(db, 'users', uid, 'models', id);
+const modelPart = (uid: string, id: string, n: number) => doc(db, 'users', uid, 'modelParts', `${id}-${n}`);
+
+export async function uploadModel(uid: string, id: string, packed: Uint8Array): Promise<void> {
+  if ((await getDocFromServer(modelEntry(uid, id))).exists()) return;
+  const parts = Math.ceil(packed.length / PART_BYTES);
+  for (let n = 0; n < parts; n++) {
+    await setDoc(modelPart(uid, id, n), { bytes: Bytes.fromUint8Array(packed.slice(n * PART_BYTES, (n + 1) * PART_BYTES)) });
+  }
+  await setDoc(modelEntry(uid, id), { parts, uploadedAt: Date.now() });
+}
+
+export async function downloadModel(uid: string, id: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const count: unknown = (await getDocFromServer(modelEntry(uid, id))).data()?.parts;
+  if (typeof count !== 'number') return undefined;
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  for (let n = 0; n < count; n++) {
+    const bytes: unknown = (await getDocFromServer(modelPart(uid, id, n))).data()?.bytes;
+    if (!(bytes instanceof Bytes)) return undefined;
+    parts.push(new Uint8Array(bytes.toUint8Array()));
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Removes models no mould uses any more. New ones are left alone, as another device may be about to save the mould they belong to. */
+export async function cleanUpModels(uid: string, used: Set<string>): Promise<void> {
+  const entries = await getDocsFromServer(collection(db, 'users', uid, 'models'));
+  for (const entry of entries.docs) {
+    const { parts, uploadedAt } = entry.data();
+    if (used.has(entry.id) || Date.now() - uploadedAt < DAY_MS) continue;
+    await deleteDoc(entry.ref);
+    for (let n = 0; n < parts; n++) await deleteDoc(modelPart(uid, entry.id, n));
+  }
+}
+
+const codeOf = (error: unknown) => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '');
+
+export const isConnectionError = (error: unknown) => codeOf(error) === 'unavailable';
+
 export function explainError(error: unknown): string {
-  const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+  const code = codeOf(error);
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':

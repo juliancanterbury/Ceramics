@@ -24,6 +24,7 @@ describe('backup files', () => {
     ['another app', '{"a":1}'],
     ['newer version', JSON.stringify({ ...withMould, schemaVersion: 2 })],
     ['bad number', JSON.stringify({ ...withMould, moulds: [{ ...mould, modelCm3: '400' }] })],
+    ['bad 3D model', JSON.stringify({ ...withMould, moulds: [{ ...mould, model: { id: 'a/b' } }] })],
     ['bad shape', JSON.stringify({ ...withMould, moulds: [{ ...mould, shape: { kind: 'box', height: 1 } }] })],
   ])('rejects %s', (_name, json) => expect(() => parseData(json)).toThrow());
 });

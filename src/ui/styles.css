@@ -96,3 +96,20 @@ details > * + * { margin-top: 1rem; }
   .calculator { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2rem; align-items: start; }
   .result { position: sticky; top: 1rem; }
 }
+
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.panel { background: var(--surface); border-radius: 10px; padding: 1.25rem; }
+.panel h2 { font-size: 1.05rem; overflow-wrap: anywhere; }
+.tick { display: flex; gap: 0.75rem; align-items: center; min-height: 3rem; cursor: pointer; }
+.tick input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--cobalt); }
+input[type='range'] { width: 100%; min-height: 3rem; margin: 0; accent-color: var(--cobalt); }
+
+/* Never the full height of the screen, so there is always somewhere to put a finger and scroll past it. */
+.view3d { height: min(60vh, 34rem); border-radius: 10px; overflow: clip; background: var(--surface); }
+.cut { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+.view3d canvas { display: block; cursor: grab; }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin: 0; padding: 0; font-size: 0.95rem; }
+.legend li::before { content: ''; display: inline-block; width: 0.9rem; height: 0.9rem; margin-right: 0.45rem; border: 1px solid var(--line); border-radius: 3px; vertical-align: -0.1rem; }
+.legend .plaster::before { background: #dfe3e8; }
+.legend .piece::before { background: #b8613a; }
+.legend .inside::before { background: #8fb4d9; }

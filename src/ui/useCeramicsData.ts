@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { sorted } from '../data/records.ts';
+import { modelIdsIn, sorted } from '../data/records.ts';
 import { loadData, saveData, STORAGE_KEY } from '../data/storage.ts';
+import { keepOnlyModels } from '../model/store.ts';
 import type { CeramicsData } from '../data/types.ts';
 
 export type UpdateData = (change: (current: CeramicsData) => CeramicsData) => boolean;
@@ -16,6 +17,11 @@ export function useCeramicsData() {
     latest.current = next;
     setData(next);
   }, []);
+
+  // Clear out 3D models that belonged to deleted moulds. Not if the data couldn't be read, as the models may still be wanted.
+  useEffect(() => {
+    if (!initial.problem) keepOnlyModels(modelIdsIn(initial.data)).catch(() => {});
+  }, [initial]);
 
   // Pick up changes made in another tab, so this one doesn't save over them.
   useEffect(() => {

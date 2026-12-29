@@ -1,4 +1,5 @@
-import type { CeramicsData, PlasterMix, SavedMould, SavedRecord } from './types.ts';
+import { isRotation } from '../core/mesh.ts';
+import type { CeramicsData, PieceModel, PlasterMix, SavedMould, SavedRecord } from './types.ts';
 
 export function newId(): string {
   // randomUUID is missing when a phone opens the dev server over plain http, so build the id from random bytes.
@@ -70,9 +71,12 @@ const isObject = (v: unknown): v is Unknown => typeof v === 'object' && v !== nu
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const notNegative = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-// Ids are also used as database document names, which can't contain slashes. Dates must be in the one format that sorts as text.
+// Ids are also used as database document names, which can't contain slashes.
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9.-]{0,99}$/i.test(v);
+
+// Dates must be in the one format that sorts as text.
 export function isSavedRecord(v: unknown): v is SavedRecord {
-  return isObject(v) && typeof v.id === 'string' && /^[a-z0-9][a-z0-9.-]{0,99}$/i.test(v.id)
+  return isObject(v) && isId(v.id)
     && typeof v.modifiedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v.modifiedAt)
     && !Number.isNaN(Date.parse(v.modifiedAt));
 }
@@ -83,14 +87,24 @@ export function isMix(v: unknown): v is PlasterMix {
   return isNamed(v) && positive(v.plasterPerWater) && positive(v.yieldCm3PerLitre);
 }
 
+function isPieceModel(v: unknown): v is PieceModel {
+  return isObject(v) && isId(v.id) && typeof v.fileName === 'string' && positive(v.mmPerUnit) && isRotation(v.rotation)
+    && typeof v.fillInside === 'boolean' && Array.isArray(v.sizeMm) && v.sizeMm.length === 3 && v.sizeMm.every(positive)
+    && positive(v.radiusMm) && notNegative(v.solidCm3) && notNegative(v.insideCm3);
+}
+
 export function isMould(v: unknown): v is SavedMould {
   if (!isNamed(v) || !isObject(v.shape)) return false;
   const s = v.shape;
   const shapeOk = positive(s.height)
     && (s.kind === 'box' ? positive(s.length) && positive(s.width) : s.kind === 'cylinder' && positive(s.diameter));
   return shapeOk && ['mm', 'cm', 'in'].includes(v.unit as string)
-    && notNegative(v.modelCm3) && notNegative(v.wastePercent) && typeof v.mixId === 'string';
+    && notNegative(v.modelCm3) && notNegative(v.wastePercent) && typeof v.mixId === 'string'
+    && (v.model === undefined || isPieceModel(v.model));
 }
+
+/** Ids of every 3D model the saved moulds use. */
+export const modelIdsIn = (data: CeramicsData) => new Set(data.moulds.flatMap(m => (m.model ? [m.model.id] : [])));
 
 /** Reads exported or stored JSON, throwing if any of it is not valid Ceramics data. */
 export function parseData(json: string): CeramicsData {

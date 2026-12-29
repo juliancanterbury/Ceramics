@@ -10,6 +10,11 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      workbox: {
+        globIgnores: ['**/*.wasm'],
+        // The STEP reader is 7.6 MB, so it is only fetched, and then kept for offline use, the first time a STEP file is opened.
+        runtimeCaching: [{ urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'step-reader', expiration: { maxEntries: 1 } } }],
+      },
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
@@ -30,5 +35,6 @@ export default defineConfig({
       },
     }),
   ],
+  worker: { format: 'es' },
   test: { include: ['src/**/*.test.ts'] },
 });
